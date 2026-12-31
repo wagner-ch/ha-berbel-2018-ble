@@ -6,7 +6,7 @@ Diagnostic first release for the 2018 smartphone protocol (HOOD_PER). It is desi
 
 1. Close the Berbel Android app and stop any previous test script that connects to the hood.
 2. Check **Settings → Connectivity → Bluetooth → Adapters** in HA (or **Devices & services → Bluetooth** on older versions). The local USB Bluetooth adapter should be installed and operating. No proxy is required.
-3. Extract the ZIP. Copy the complete `berbel` directory to `/config/custom_components/`, so that `/config/custom_components/berbel/manifest.json` exists. The README and tests are not needed in HA.
+3. Extract the ZIP. Copy the complete `berbel` directory to `/config/custom_components/`, so that `/config/custom_components/berbel-2018-ble/manifest.json` exists. The README and tests are not needed in HA.
 4. Restart Home Assistant Core (Settings → System → Restart Home Assistant).
 5. Open **Settings → Devices & services → Add integration**, search **Berbel 2018 BLE**, and enter the hood's Bluetooth address (default: `90:FD:9F:49:D0:30`). Leave adapter as `auto` unless you need to restrict it to a specific local Linux adapter, such as `hci0`.
 6. The entry and its light entity appear immediately. Allow up to a couple of minutes for discovery, connection and initial notifications. The light remains unavailable until both TX and CF are received.

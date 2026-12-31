@@ -11,7 +11,7 @@ The owner wants native HA integration: no MQTT, no extra bridge or ESP32, no sep
 ## Repository layout (initial archive)
 
 ```text
-berbel/
+berbel-2018-ble/
   __init__.py          # entry lifecycle; forward platforms, start/stop connection
   config_flow.py       # one hood, MAC and optional local adapter
   const.py             # UUIDs, command constants, timeouts
@@ -33,7 +33,7 @@ ROADMAP.md
 LOCAL_DEVELOPMENT.md
 ```
 
-The deployed folder is `/config/custom_components/berbel/`. If the owner has reorganised the repository, inspect it and adapt test paths. Do not move files, migrate packaging, or rewrite tests merely because of a layout preference. HACS packaging is a later task.
+The deployed folder is `/config/custom_components/berbel-2018-ble/`. If the owner has reorganised the repository, inspect it and adapt test paths. Do not move files, migrate packaging, or rewrite tests merely because of a layout preference. HACS packaging is a later task.
 
 ## Non-negotiable connection invariants
 

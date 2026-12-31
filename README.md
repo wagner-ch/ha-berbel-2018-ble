@@ -1,93 +1,73 @@
-# ha-berbel-2018-ble
+# Berbel 2018 BLE — Home Assistant custom integration 0.1.0
 
+Diagnostic first release for the 2018 smartphone protocol (HOOD_PER). It is designed for Home Assistant OS with a local Bluetooth USB adapter passed through to the HA virtual machine, and uses HA's own Bluetooth discovery plus BlueZ D-Bus and Bleak. It does not use MQTT, an ESP32, a Raspberry Pi bridge or MAC spoofing.
 
+## Install
 
-## Getting started
+1. Close the Berbel Android app and stop any previous test script that connects to the hood.
+2. Check **Settings → Connectivity → Bluetooth → Adapters** in HA (or **Devices & services → Bluetooth** on older versions). The local USB Bluetooth adapter should be installed and operating. No proxy is required.
+3. Extract the ZIP. Copy the complete `berbel` directory to `/config/custom_components/`, so that `/config/custom_components/berbel/manifest.json` exists. The README and tests are not needed in HA.
+4. Restart Home Assistant Core (Settings → System → Restart Home Assistant).
+5. Open **Settings → Devices & services → Add integration**, search **Berbel 2018 BLE**, and enter the hood's Bluetooth address (default: `90:FD:9F:49:D0:30`). Leave adapter as `auto` unless you need to restrict it to a specific local Linux adapter, such as `hci0`.
+6. The entry and its light entity appear immediately. Allow up to a couple of minutes for discovery, connection and initial notifications. The light remains unavailable until both TX and CF are received.
+7. Toggle the **Effect light** entity on and off, waiting for each action to finish. Check that the actual light changes. If possible, also use the physical remote and check whether HA tracks its state.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+No extra YAML, Python installation or host-side service is needed. The integration uses the Bleak and dbus-fast Python libraries installed with HA's Bluetooth stack, avoiding separate dependency version pins. A local adapter is mandatory: BlueZ cannot expose this local GATT service through an ESPHome Bluetooth proxy.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## Scope of this initial release
 
-## Add your files
+- One hood, one local adapter, one light entity: effect/normal light, on/off only.
+- Live TX/CF decoding and downloadable integration diagnostics (including fan level and the cooktop/effect/ceiling state bits).
+- Connection retries with backoff, notification-confirmed state and unload cleanup.
+- No state change on startup. If turning the light on/off is unnecessary, no command is sent. If a command fails or is unconfirmed, it is **not repeated**; the integration reconnects and reads actual state via fresh notifications.
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+Fan, other light controls, dimming and lift entities are intentionally not exposed yet. The goal is to verify that HAOS can reproduce the local GATT service handshake and the effect-light control already proven on a Linux notebook. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
+
+## Debugging
+
+Use the integration entry's three-dot menu → **Enable debug logging**, then reproduce the problem. Disable debug logging to download the logs. The three-dot menu also offers **Download diagnostics**.
+
+Or add to `configuration.yaml` (merge into any existing logger section):
+
+```yaml
+logger:
+  default: info
+  logs:
+    custom_components.berbel: debug
+```
+
+Look for:
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/chwa/ha-berbel-2018-ble.git
-git branch -M main
-git push -uf origin main
+Local Berbel GATT service registered on /org/bluez/hci0
+Berbel initialized: TX=0b 80 08 00 CF=bf 01 00
+Writing Berbel effect toggle 08
+Berbel TX: 0b 82 08 00
 ```
 
-## Integrate with your tools
+These payloads are examples from the notebook test, not fixed expected values.
 
-* [Set up project integrations](https://gitlab.com/chwa/ha-berbel-2018-ble/-/settings/integrations)
+- **waiting_for_local_advertisement**: HA has not discovered a connectable native BlueZ device matching this MAC/adapter. Verify the USB adapter and address and close other clients. Do not select HOOD_EXT or Hood BLE by name alone.
+- **registering_local_gatt**: BlueZ rejected or timed out registering a local service. Inspect the error (especially D-Bus access permissions or missing GattManager1).
+- **connecting**: BLE link/service discovery failed or timed out.
+- **waiting_for_notifications**: local service registered and BLE connected, but the hood did not send the initial state/config. This is the key initialization failure; no light command will be sent.
+- **effect command unconfirmed**: the command was attempted, but no matching TX state was received. The integration will reconnect without automatically toggling again.
+- **ready**: both TX and CF received. Test actual control.
 
-## Collaborate with your team
+If setup fails, send the downloaded diagnostics and debug log. Remove the integration or disable it before using another BLE client. Reloading or removing it disconnects the BLE link and unregisters its local GATT service; it does not switch the hood or its lights off.
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+## Protocol notes
 
-## Test and Deploy
+- Local primary GATT service: `eb0ebe81-7dd6-489c-b0fc-2ede8e9c37fe`. An empty primary service sufficed in the notebook test. It is registered via `org.bluez.GattManager1` on the same adapter selected for the outgoing connection, before connecting. No local advertising.
+- Remote 2018 service: same UUID.
+- RX (write without response): `00a12d11-2172-4aae-869e-777e169ea742`.
+- TX (notify): `69d54653-9e77-440a-8bf7-008f31665cd7`.
+- CF (notify): `5028feb8-ff3a-4c41-97f2-44d76d01edd9`.
+- Effect command: one byte `08`. TX bit 9 (byte 1, bit 1) is the state.
+- TX first three bytes are little-endian. Extra bytes are preserved in diagnostics. No commands are sent to config characteristics, including the app's ConNach- workaround.
 
-Use the built-in continuous integration in GitLab.
+## Validation
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+This code targets modern HA Core (Python 3.12+ with config entry runtime_data and shared Bluetooth discovery APIs). The pure protocol, fake-client lifecycle and command behavior can be tested using `python3 -m unittest discover -s tests -v` from the extracted archive root. The physical HAOS BlueZ registration permissions and hardware behavior still need to be tested on your VM. The code has not been run on a live Home Assistant instance or with a real Bluetooth adapter in the development environment.
 
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+HA Bluetooth developer reference: https://contributors.home-assistant.io/core/integrations/bluetooth/

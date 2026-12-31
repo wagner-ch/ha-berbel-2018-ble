@@ -1,0 +1,75 @@
+"""Decode the 2018 protocol without any Home Assistant dependencies."""
+from dataclasses import dataclass
+import re
+
+
+@dataclass(frozen=True)
+class HoodState:
+    fan_level: int | None
+    cooktop: bool
+    coal_filter: bool
+    trailing: bool
+    circulation: bool
+    lift_up: bool
+    lift_down: bool
+    effect: bool
+    rgb: bool
+    fat_filter: bool
+    ceiling: bool
+    autorun_reset: bool
+
+
+def decode_tx(payload: bytes) -> HoodState:
+    """The Android app consumes the first three bytes, LSB first."""
+    if len(payload) < 3:
+        raise ValueError(f"Short TX packet: {len(payload)} bytes")
+    value = int.from_bytes(payload[:3], "little")
+    level = value & 7
+    lift = (value >> 7) & 3
+    return HoodState(
+        fan_level=level if level <= 5 else None,
+        cooktop=bool(value & (1 << 3)),
+        coal_filter=bool(value & (1 << 4)),
+        trailing=bool(value & (1 << 5)),
+        circulation=bool(value & (1 << 6)),
+        lift_up=lift == 1,
+        lift_down=lift == 2,
+        effect=bool(value & (1 << 9)),
+        rgb=bool(value & (1 << 10)),
+        fat_filter=bool(value & (1 << 11)),
+        ceiling=bool(value & (1 << 19)),
+        autorun_reset=bool(value & (1 << 20)),
+    )
+
+
+def decode_cf(payload: bytes) -> dict[str, bool | int | None]:
+    """Decode configuration capabilities, not live status."""
+    if len(payload) < 3:
+        raise ValueError(f"Short CF packet: {len(payload)} bytes")
+    value = int.from_bytes(payload[:3], "little")
+    curve = (value >> 8) & 7
+    return {
+        "effect_light": bool(value & 1),
+        "circulation": bool(value & 2),
+        "ceiling_light": bool(value & 4),
+        "lift": bool(value & 8),
+        "cooktop_dimmer": bool(value & 16),
+        "effect_dimmer": bool(value & 32),
+        "auto_trailing": bool(value & 64),
+        "automatic": bool(value & 128),
+        "fan_curve": curve + 1 if curve <= 4 else None,
+        "rgb": bool(value & (1 << 11)),
+    }
+
+
+def local_adapter_path(details: object, address: str) -> str | None:
+    """Accept only native BlueZ BLEDevice details, never a remote proxy."""
+    if not isinstance(details, dict):
+        return None
+    path = details.get("path")
+    if not isinstance(path, str):
+        return None
+    match = re.fullmatch(r"(/org/bluez/hci[0-9]+)/dev_([0-9A-Fa-f_]+)", path)
+    if not match or match[2].replace("_", ":").upper() != address.upper():
+        return None
+    return match[1]

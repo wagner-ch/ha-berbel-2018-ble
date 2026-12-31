@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Berbel hood",
+        "description": "Enter the hood's BLE address. Use auto for the strongest local Bluetooth adapter, or enter its BlueZ name (e.g. hci0). Bluetooth proxies are not supported. The light will become available when both initial GATT notifications arrive.",
+        "data": {
+          "address": "Hood Bluetooth address",
+          "adapter": "Local Bluetooth adapter"
+        }
+      }
+    },
+    "error": {
+      "invalid_address": "Enter a valid Bluetooth MAC address.",
+      "invalid_adapter": "Enter auto or a BlueZ adapter name (e.g. hci0)."
+    },
+    "abort": {
+      "single_instance_allowed": "This version supports one Berbel hood."
+    }
+  }
+}

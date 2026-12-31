@@ -1,0 +1,168 @@
+# Berbel 2018 smartphone BLE protocol
+
+Reverse-engineering notes, not an official protocol specification. Scope: the owner's 2018-generation Berbel hood advertising as `HOOD_PER`, controlled by the original Android app, and verified using a Linux notebook and a native HAOS integration (v0.1.0). The physical remote is reported to be model 751A; that does not make its protocol the same as the smartphone interface.
+
+## Evidence labels
+
+- **Verified**: observed in the live test or owner-confirmed HAOS operation.
+- **Source**: derived from decompiled `Hood.java` and `HoodPeripheralDelegate18.java`, or GATT discovery. Mapping exists, but device action/state may not have been physically tested.
+- **Hypothesis**: interpretation requiring more evidence. Never expose or execute as proven.
+
+Sources: decompiled Android app excerpts supplied by the owner; GATT attribute enumeration; notebook test `berbel-gatt-test3.log` and reported six-toggle result; v0.1.0 source and the owner's confirmation that it works in HAOS. No source APK, private MAC, pairing credentials or unredacted capture is required in the repository. Do not fetch or redistribute proprietary app source merely to implement this protocol.
+
+## Link and discovery
+
+The smartphone protocol is BLE/GATT, not Classic Bluetooth RFCOMM. Earlier SDP/RFCOMM attempts failed; GATT enumeration and actual BLE control succeeded. Both vendor services are advertised or discoverable on this hood, but it uses the 2018 binary session, selected by the app when manufacturer data begins with version byte `01`. The observed manufacturer company key was `0x02ff`, with three data bytes `01 30 00`. These three bytes identify a device/protocol advertisement, **not** live fan/light state. Do not decode arbitrary manufacturer broadcasts. Initial scan results may vary; target the configured MAC through HA native local discovery.
+
+### 2018 service (working protocol)
+
+| Role | UUID | GATT value handle on tested hood | Properties |
+|---|---|---|---|
+| Primary service | eb0ebe81-7dd6-489c-b0fc-2ede8e9c37fe | service starts 0x0012 | — |
+| RX (client→hood) | 00a12d11-2172-4aae-869e-777e169ea742 | 0x0014 | Write / Write without response |
+| TX (hood→client) | 69d54653-9e77-440a-8bf7-008f31665cd7 | 0x0016 | Read / Notify |
+| CF (hood→client) | 5028feb8-ff3a-4c41-97f2-44d76d01edd9 | 0x0019 | Read / Notify |
+| Unknown | 6480cc02-50f9-4c89-95a0-793a810e4ef0 | 0x001c | Read / Write / Notify |
+| Unknown | ede84c25-0440-46e1-b564-56fc2fe4af2e | 0x001f | Read / Write / Notify |
+
+CCCD standard UUID `00002902-0000-1000-8000-00805f9b34fb`. TX CCCD observed at 0x0017 and CF at 0x001a. Use UUIDs and Bleak `start_notify`, never fixed handles; handles are for diagnosis only. No confirmed meaning for the two extra characteristics; do not write to them or presume they carry brightness.
+
+### Legacy service (out of scope)
+
+- Service `52017769-797c-4cdd-9ff7-628b4eae5c9f`
+- RX `58f49d41-c83e-4e5d-afe6-f3257c56effa`
+- TX `204c70ff-3227-4c46-a862-59d9f201b272`
+- CF `51a6bb05-25ce-40a4-b184-c91afbb4327e`
+
+Older app logic sends ASCII command strings with prefix `1234` (URL encoded), whereas the 2018 delegate sends one byte without this prefix. Presence of both services on a hood is not evidence that both control paths work. No legacy support is implemented. Do not mix protocols.
+
+## Session handshake — critical, verified
+
+A local primary service with UUID `eb0ebe81-7dd6-489c-b0fc-2ede8e9c37fe` must be registered with BlueZ's `org.bluez.GattManager1.RegisterApplication` on the **same adapter** used by the outgoing BLE client. On the tested hood, an empty primary service suffices; no extra characteristic, advertisement or MAC spoofing is needed.
+
+1. Select the local HA-discovered BLEDevice and derive its BlueZ adapter path from native device details; reject proxies.
+2. Open a system D-Bus connection, export an ObjectManager and local GattService1 with UUID above and Primary=true, then register. Keep the owner connection open.
+3. Allow the registration to settle (the working baseline waits 2 seconds).
+4. Connect using Bleak (current timeout 60 seconds). Subscribe TX first, then CF.
+5. Wait for both initial notifications (current timeout 25 seconds). Only now is the session initialized and commands permitted.
+6. Send a single byte to RX using `write_gatt_char(RX_UUID, bytes([...]), response=False)`. Confirm with a matching TX notification in the current session; no blind retries. The verified effect command is 08.
+7. Disconnect BLE before unregistering the local GATT application and closing D-Bus.
+
+Ordinary GATT writes before registering this local service returned successful ATT writes but did not change the hood or emit notifications. The app's reverse GATT service discovery is the likely reason, not the physical remote's vendor MAC restriction. The working local service registration is proven; universality across models is not.
+
+No `ConNach-` command was needed in the successful notebook and HAOS tests. The Android delegate issues it from its CF callback up to twice; it is a configuration-related command, not a proven read-only handshake. Do not copy that workaround.
+
+## TX state payload
+
+The Android app consumes the first three bytes, forming an unsigned 24-bit little-endian value. Example live notifications had **four bytes**; preserve the entire payload in diagnostics. Reject fewer than three bytes; do not attach a meaning to extra bytes.
+
+`value = int.from_bytes(payload[:3], "little")`. Bit zero is the LSB of byte zero. Fields below are Source except the confirmed effect bit.
+
+| Bit(s) | Field | Meaning |
+|---|---|---|
+| 0–2 | Fan level | 0 off, 1–5 levels; 6–7 unknown/reserved |
+| 3 | Cooktop light | Active cooktop illumination |
+| 4 | Coal filter | Saturation indication |
+| 5 | Trailing | After-run active |
+| 6 | Circulation | Recirculation active |
+| 7–8 | Lift movement | Field value 1 (01) up, 2 (10) down; otherwise neither flag |
+| 9 | Effect light | Active, verified against actual light |
+| 10 | RGB | RGB/fading active |
+| 11 | Fat filter | Saturation indication |
+| 12–18 | Unknown | Do not infer fields |
+| 19 | Ceiling light | Active ceiling/ambience illumination |
+| 20 | Autorun reset | Adjustment/learning active |
+| 21–23 | Unknown | Do not infer fields |
+
+Fixtures from the notebook:
+
+| Raw TX | Fan (decoded) | Cooktop (decoded) | Effect (observed) | Ceiling (decoded) |
+|---|---:|---|---|---|
+| `0b 80 08 00` | 3 | on | off | on |
+| `0b 82 08 00` | 3 | on | on | on |
+
+Only the effect transition was physically verified in this experiment. Other fields are decoded from source-derived mappings, not direct observations. Six successive 08 writes alternated the light on/off with corresponding changes between these TX frames. HAOS v0.1.0 effect operation also confirmed by owner.
+
+TX reports on/off, fan level, flags and lift movement, **not** brightness values or lift position. A quiet device need not send periodic notifications; lack of up-to-date advertisements during an active BLE session does not itself prove a disconnect.
+
+## CF capability/configuration payload
+
+Same first-three-byte little-endian framing. Do not treat these values as live states.
+
+| Bit(s) | Capability |
+|---|---|
+| 0 | Effect light |
+| 1 | Recirculation |
+| 2 | Ceiling light |
+| 3 | Lift |
+| 4 | Cooktop dimmer |
+| 5 | Effect dimmer |
+| 6 | Automatic after-run |
+| 7 | Automatic mode |
+| 8–10 | Fan characteristic curve: encoded 0–4 maps to curve 1–5; otherwise unknown |
+| 11 | RGB/fading |
+| 12–23 | Not decoded by this app |
+
+Observed CF `bf 01 00` decodes to capabilities: effect light, recirculation, ceiling light, lift, cooktop dimmer, effect dimmer and automatic mode; no automatic after-run bit; curve 2; no RGB bit. CF may vary by model/configuration. It does not expose a distinct ceiling-dimmer capability in the supplied callback, even though the app maps ceiling dim commands. Never infer number of fan levels from curve.
+
+## RX command catalogue (2018)
+
+All values are hexadecimal one-byte payloads, **not** ASCII strings. Only 08 has been physically confirmed to work through this integration at this stage. All other mapped bytes are candidates until tested with the initialized session. Many config commands are intentionally out of scope.
+
+### Normal operation
+
+| Hex | Decimal | App command / inferred function | Evidence |
+|---|---:|---|---|
+| 00 | 0 | Default byte for unmatched input; likely fan off | Hypothesis; exact `cmd_off` resource missing |
+| 01 | 1 | `-Luft-1-` (fan level 1) | Source |
+| 02 | 2 | `-Luft-2-` (fan level 2) | Source |
+| 03 | 3 | `-Luft-3-` (fan level 3) | Source |
+| 04 | 4 | `-Luft-4-` (fan level 4) | Source |
+| 05 | 5 | `-Luft-4F` (alternate level 4 / level 5, possibly intensive) | Source; availability/meaning unverified |
+| 06 | 6 | `Nachlauf` (after-run) | Source |
+| 07 | 7 | `AutResSt` (automatic/learning action) | Source, exact semantics unverified |
+| 08 | 8 | `-Effekt-` (effect/normal light toggle) | **Verified** |
+| 09 | 9 | `Kochfeld` (cooktop light action, likely toggle) | Source |
+| 0a | 10 | `HaubeAuf` (lift up) | Source |
+| 0b | 11 | `Haube-Ab` (lift down) | Source |
+| 0c | 12 | `-R-G-B--` (RGB/fading) | Source |
+| 0d | 13 | `Deckenbeleuchtung` (ceiling/ambience action, likely toggle) | Source |
+| 0e | 14 | `-Umluft-` OR `-Abluft-` (same action, likely mode toggle) | Source |
+| 0f | 15 | `DimStart` (cooktop dim start) | Source |
+| 10 | 16 | `DimStop-` (cooktop dim stop) | Source |
+| 11 | 17 | `DimEffektStart` (effect dim start) | Source |
+| 12 | 18 | `DimEffektStop-` (effect dim stop) | Source |
+| 25 | 37 | `DimDeckenbeleuchtungStart` (ceiling dim start) | Source |
+| 26 | 38 | `DimDeckenbeleuchtungStop-` (ceiling dim stop) | Source |
+
+### Configuration and maintenance — do not send during normal operation
+
+| Hex | App command | Notes |
+|---|---|---|
+| 13–17 | `ConLuK1-`, `ConLuK2-`, `ConLuK3-`, `ConLuK4-`, `ConLukd-` | Fan curve config |
+| 18 | `ConMulti` | Meaning unclear |
+| 19 | `ConEffek` | Effect-light config |
+| 1a | `ConDimm-` | Cooktop dim config |
+| 1b | `ConDimmEffekt-` | Effect dim config |
+| 1c | `ConLift-` | Lift config |
+| 1e | `ConNach-` | After-run config; app workaround |
+| 1f, 20 | `ResFact1`, `ResFact2` | Possible factory reset; never test casually |
+| 21 | `ResFett-` | Fat-filter reset |
+| 22 | `AutoMat-` | Automatic config |
+| 23 | `ResKohle` | Coal-filter reset |
+| 27 | `ConR-G-B` | RGB config |
+
+No mapping for 1d or 24 in the provided delegate. Unrecognised app strings fall through to 00 — do not copy this behavior into a new integration. Never convert an unknown command into fan off.
+
+## Open questions / verification work
+
+- Fan levels and off: prove 01–04 set absolute speeds, confirm 00 off (including configured after-run behavior), and investigate 05 specifically. Do not assume the last is a normal selectable speed or that a successful write stops the fan.
+- Full light actions: observe 09, 0d and TX bits for on/off and independent remote changes. Confirm hardware names with owner.
+- Dimming: no confirmed brightness feedback or absolute brightness setter. Start/stop mapping is not enough to derive a reproducible percentage; direction, cycle, end points, timing, disconnect behavior and any additional notifications need observation. Never expose a fabricated brightness slider.
+- Lift: only directional commands and two movement flags are known. No confirmed stop command, absolute position, limit state or safe behavior on disconnect; investigate via supervised evidence, not blind command probing. Do not model as a position-capable cover until semantics are known.
+- Remote/app coexistence, service registration across repeated reboots, variations across models: check manually. Do not promise broad compatibility based on one hood.
+- No raw command service for routine users. If a standalone diagnostic test is needed, request the owner's approval for specific bytes and explain physical effects first.
+
+## Release evidence policy
+
+For every promoted command, record software version, observed TX before/after, actual physical behavior, and whether a physical remote action updated HA. Mark source-derived capabilities separately. Do not include private addresses, personal logs or credentials.

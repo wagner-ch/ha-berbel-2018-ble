@@ -67,14 +67,14 @@ For manual updates, replace only the `berbel_2018_ble` component directory with 
 
 The HA domain is now `berbel_2018_ble`: it must match the installed directory, and HA domain names use underscores, not hyphens. The previous test used domain `berbel`. HA treats a domain change as a different integration: existing config entries/entity registry IDs and automations do not migrate automatically. If you installed the original test, back it up and remove **only our old Berbel 2018 test entry and component directory** before configuring the new integration. Do not remove or override an unrelated newer-hood integration using `berbel`. If already using the new domain, keep its config entry. Avoid two simultaneous connections to the same hood.
 
-## Supported functionality (0.3.0 candidate)
+## Supported functionality (0.3.0)
 
 - One hood, one local adapter, one fan entity (four ordinary levels and power), and separate on/off lights: cooktop, effect/normal, and optional ceiling/ambience.
 - Live TX/CF decoding and downloadable integration diagnostics (including fan level and the cooktop/effect/ceiling state bits).
 - Connection retries with backoff, notification-confirmed state and unload cleanup.
 - No state change on startup. If turning the light on/off is unnecessary, no command is sent. If a command fails or is unconfirmed, it is **not repeated**; the integration reconnects and reads actual state via fresh notifications.
 
-Dimming and lift entities are intentionally not exposed yet. The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood and reported successful HACS installation for the v0.2.1 packaging work. The v0.3.0 cooktop and ceiling mappings are source-derived and pass offline tests; physical verification of their individual functions is pending. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
+Dimming and lift entities are intentionally not exposed yet. The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood and reported successful HACS installation for the v0.2.1 packaging work. The owner subsequently reported v0.3.0 fully functional and stable on the tested hood, including the three-light integration. Individual TX captures were not supplied. Dimming remains unverified; see ROADMAP.md B04-A for supervised evidence collection. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
 
 ## Light control (B03)
 
@@ -134,16 +134,25 @@ If setup fails, send the downloaded diagnostics and debug log. Remove the integr
 - RX (write without response): `00a12d11-2172-4aae-869e-777e169ea742`.
 - TX (notify): `69d54653-9e77-440a-8bf7-008f31665cd7`.
 - CF (notify): `5028feb8-ff3a-4c41-97f2-44d76d01edd9`.
-- Light commands: one-byte `08` (effect, TX bit 9), `09` (cooktop, TX bit 3) and `0d` (ceiling, TX bit 19); only effect is hardware-confirmed so far.
+- Light commands: one-byte `08` (effect, TX bit 9), `09` (cooktop, TX bit 3) and `0d` (ceiling, TX bit 19); the owner accepted v0.3.0 on the tested hood; individual TX captures for cooktop/ceiling were not supplied.
 - TX first three bytes are little-endian. Extra bytes are preserved in diagnostics. No commands are sent to config characteristics, including the app's ConNach- workaround.
 
 ## Validation
 
-This code targets modern HA Core (Python 3.12+ with config entry runtime_data and shared Bluetooth discovery APIs). The pure protocol, fake-client lifecycle and command behavior can be tested using `python3 -m unittest discover -s tests -v` from the extracted archive root. The owner reports all v0.2.0 tests succeeded on the HAOS VM. v0.2.1 added HACS metadata, repository layout and CI packaging; the owner confirmed installation worked. v0.3.0 adds two light entities and checks for supported capabilities. The offline checks do not replace testing the new controls on a live HA instance.
+This code targets modern HA Core (Python 3.12+ with config entry runtime_data and shared Bluetooth discovery APIs). The pure protocol, fake-client lifecycle and command behavior can be tested using `python3 -m unittest discover -s tests -v` from the extracted archive root. The owner reports all v0.2.0 tests succeeded on the HAOS VM. v0.2.1 added HACS metadata, repository layout and CI packaging; the owner confirmed installation worked. v0.3.0 adds two light entities and checks for supported capabilities. The owner accepted v0.3.0 on the tested hood. Offline checks do not establish compatibility of future controls or other models.
 
 To build and validate the manual-install ZIP locally from a committed Git checkout, run `python3 scripts/build_package.py`. The output is `dist/berbel_2018_ble-<manifest version>.zip`; it contains only committed integration files, relative to the HA configuration directory. HACS uses the normal repository tree, not this optional ZIP. Versioned releases are only published after approval using the [beta/stable release workflow](RELEASES.md).
 
 HA Bluetooth developer reference: https://contributors.home-assistant.io/core/integrations/bluetooth/
+
+## Related projects
+
+Two other approaches may be useful depending on the hood and its remote:
+
+- [dirkbloessl/berbel-ha](https://github.com/dirkbloessl/berbel-ha) — native Home Assistant integration developed for the Skyline Edge Base. The [HOOD_PER compatibility discussion](https://github.com/dirkbloessl/berbel-ha/issues/2) is relevant to the older smartphone interface.
+- [tfohlmeister/berbel-remote](https://github.com/tfohlmeister/berbel-remote) — ESP32-based BLE remote emulator with MQTT integration, including the BFB 5 (model 751A) profile for older hoods. It uses the physical-remote protocol rather than this project's smartphone protocol; check the supported remote profiles.
+
+Thanks to both projects and their contributors for their reverse-engineering work.
 
 ## License
 

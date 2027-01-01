@@ -1,6 +1,6 @@
 # Berbel 2018 smartphone BLE protocol
 
-Reverse-engineering notes, not an official protocol specification. Scope: the owner's 2018-generation Berbel hood advertising as `HOOD_PER`, controlled by the original Android app, and verified using a Linux notebook and native HAOS integration (v0.1.0 and v0.2.0). The physical remote is reported to be model 751A; that does not make its protocol the same as the smartphone interface.
+Reverse-engineering notes, not an official protocol specification. Scope: the owner's 2018-generation Berbel hood advertising as `HOOD_PER`, controlled by the original Android app, and verified using a Linux notebook and native HAOS integration (v0.1.0, v0.2.0 and v0.3.0). The physical remote is reported to be model 751A; that does not make its protocol the same as the smartphone interface.
 
 ## Evidence labels
 
@@ -8,7 +8,7 @@ Reverse-engineering notes, not an official protocol specification. Scope: the ow
 - **Source**: derived from decompiled `Hood.java` and `HoodPeripheralDelegate18.java`, or GATT discovery. Mapping exists, but device action/state may not have been physically tested.
 - **Hypothesis**: interpretation requiring more evidence. Never expose or execute as proven.
 
-Sources: decompiled Android app excerpts supplied by the owner; GATT attribute enumeration; notebook test `berbel-gatt-test3.log` and reported six-toggle result; v0.1.0 source and the owner's confirmation that it works in HAOS; the owner subsequently reported all v0.2.0 acceptance tests succeeded (ordinary fan levels, off, remote feedback and effect-light regression). No individual raw TX captures were supplied with that confirmation. No source APK, private MAC, pairing credentials or unredacted capture is required in the repository. Do not fetch or redistribute proprietary app source merely to implement this protocol.
+Sources: decompiled Android app excerpts supplied by the owner; GATT attribute enumeration; notebook test `berbel-gatt-test3.log` and reported six-toggle result; v0.1.0 source and the owner's confirmation that it works in HAOS; the owner subsequently reported all v0.2.0 acceptance tests succeeded (ordinary fan levels, off, remote feedback and effect-light regression). No individual raw TX captures were supplied with that confirmation. After merging B03, the owner reported v0.3.0 fully functional and stable on the tested hood. This is overall owner acceptance of the three-light on/off integration, not new per-command captures or evidence of dimming behavior. No source APK, private MAC, pairing credentials or unredacted capture is required in the repository. Do not fetch or redistribute proprietary app source merely to implement this protocol.
 
 ## Link and discovery
 
@@ -56,7 +56,7 @@ No `ConNach-` command was needed in the successful notebook and HAOS tests. The 
 
 The Android app consumes the first three bytes, forming an unsigned 24-bit little-endian value. Example live notifications had **four bytes**; preserve the entire payload in diagnostics. Reject fewer than three bytes; do not attach a meaning to extra bytes.
 
-`value = int.from_bytes(payload[:3], "little")`. Bit zero is the LSB of byte zero. Fields below are Source except the confirmed effect bit and ordinary fan levels (owner's v0.2.0 acceptance).
+`value = int.from_bytes(payload[:3], "little")`. Bit zero is the LSB of byte zero. Fields below are Source except the confirmed effect bit, ordinary fan levels (owner's v0.2.0 acceptance), and the cooktop/ceiling on/off integration accepted in v0.3.0. No new individual raw frames were provided for v0.3.0.
 
 | Bit(s) | Field | Meaning |
 |---|---|---|
@@ -107,7 +107,7 @@ Observed CF `bf 01 00` decodes to capabilities: effect light, recirculation, cei
 
 ## RX command catalogue (2018)
 
-All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was physically confirmed during v0.1.0; the owner accepted v0.2.0 fan control (00–04). The remaining mapped bytes are candidates until tested with the initialized session. Many config commands are intentionally out of scope.
+All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was physically confirmed during v0.1.0; the owner accepted v0.2.0 fan control (00–04) and reported v0.3.0 fully functional (including the independent cooktop and ceiling light entities). All other mapped bytes remain candidates until tested with the initialized session. Many config commands are intentionally out of scope.
 
 ### Normal operation
 
@@ -122,11 +122,11 @@ All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was phys
 | 06 | 6 | `Nachlauf` (after-run) | Source |
 | 07 | 7 | `AutResSt` (automatic/learning action) | Source, exact semantics unverified |
 | 08 | 8 | `-Effekt-` (effect/normal light toggle) | **Verified** |
-| 09 | 9 | `Kochfeld` (cooktop light action, likely toggle) | Source |
+| 09 | 9 | `Kochfeld` (cooktop light toggle) | Owner acceptance of v0.3.0 |
 | 0a | 10 | `HaubeAuf` (lift up) | Source |
 | 0b | 11 | `Haube-Ab` (lift down) | Source |
 | 0c | 12 | `-R-G-B--` (RGB/fading) | Source |
-| 0d | 13 | `Deckenbeleuchtung` (ceiling/ambience action, likely toggle) | Source |
+| 0d | 13 | `Deckenbeleuchtung` (ceiling/ambience toggle) | Owner acceptance of v0.3.0 |
 | 0e | 14 | `-Umluft-` OR `-Abluft-` (same action, likely mode toggle) | Source |
 | 0f | 15 | `DimStart` (cooktop dim start) | Source |
 | 10 | 16 | `DimStop-` (cooktop dim stop) | Source |
@@ -154,10 +154,24 @@ All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was phys
 
 No mapping for 1d or 24 in the provided delegate. Unrecognised app strings fall through to 00 — do not copy this behavior into a new integration. Never convert an unknown command into fan off.
 
+## B04 — Dimming evidence (not yet a control API)
+
+The Android 2018 delegate maps the following actions. The callback parses only the first three TX/CF bytes and does not decode a brightness field. Existing notebook TX notifications sometimes contain a fourth byte; its meaning is not known. Each extra characteristic was reported readable/notifiable (and writable), but its purpose and payload format are unknown. Neither the app's command names nor the GATT properties establish how a ramp behaves on the hood.
+
+| Light | Start byte | Stop byte | Known capability |
+|---|---|---|---|
+| Cooktop | `0f` | `10` | CF bit 4 (cooktop dimmer) |
+| Effect/normal | `11` | `12` | CF bit 5 (effect dimmer); CF bit 0 for light presence |
+| Ceiling/ambience | `25` | `26` | CF bit 2 only establishes ceiling presence; no distinct ceiling dimmer capability decoded |
+
+No absolute set-brightness command, direction bit, ramp-complete acknowledgement, bounded run time, step size or disconnect-stop guarantee has been demonstrated. A TX on/off bit that stays on while dimming cannot confirm a brightness change. Do not equate GATT success with a physical stop, and do not estimate a percentage from time alone. Keep the existing on/off entities unchanged until the owner-supplied evidence supports a real brightness API.
+
+For supervised evidence collection with v0.3.0, see the B04-A procedure in ROADMAP.md. Do not send these start/stop bytes from the integration yet. A passive probe for the unknown characteristics must be separately approved, opt-in and limited to the existing session; do not write to them. Subscribing to notifications may require BLE CCCD configuration, not a control write.
+
 ## Open questions / verification work
 
 - Fan levels and off: owner accepted 00–04 in v0.2.0. After-run configurations beyond the tested hood and command 05 remain unverified. Do not assume 05 is a normal selectable speed or that a successful write alone stops the fan.
-- Full light actions: v0.3.0 candidate exposes 09 and 0d using the independently decoded TX bits and shared confirmation lock. Their physical behavior remains Source until owner tests individual on/off and remote changes. CF bit 2 gates ceiling presence, CF bit 0 gates effect support; cooktop has no explicit presence flag. Confirm hardware names with owner.
+- Full light actions: v0.3.0 exposes 09 and 0d using the independently decoded TX bits and shared confirmation lock. Owner reported v0.3.0 fully functional and stable; retain the individual hardware checklist for regression tests. No separate TX captures were supplied. CF bit 2 gates ceiling presence, CF bit 0 gates effect support; cooktop has no explicit presence flag. Confirm hardware names with owner.
 - Dimming: no confirmed brightness feedback or absolute brightness setter. Start/stop mapping is not enough to derive a reproducible percentage; direction, cycle, end points, timing, disconnect behavior and any additional notifications need observation. Never expose a fabricated brightness slider.
 - Lift: only directional commands and two movement flags are known. No confirmed stop command, absolute position, limit state or safe behavior on disconnect; investigate via supervised evidence, not blind command probing. Do not model as a position-capable cover until semantics are known.
 - Remote/app coexistence, service registration across repeated reboots, variations across models: check manually. Do not promise broad compatibility based on one hood.

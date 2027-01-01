@@ -13,7 +13,7 @@ Examples show the version format, not a scheduled release. Keep version progress
 
 The owner subsequently confirmed v0.3.0 as fully functional and stable on the tested hood. Keep that release stable; the earlier proposed reclassification is obsolete.
 
-The existing v0.4.0b1 prerelease tag already points to the main commit with manifest version 0.3.0. Do not move or overwrite it. Use the next unused beta version, v0.4.0b2, for the opt-in dimming diagnostic candidate on `feature/b04-dimming-feedback`. Publish it only using the reviewed branch and beta channel below; it does not establish hardware acceptance of dimming.
+The existing v0.4.0b1 prerelease tag already points to the main commit with manifest version 0.3.0. Do not move or overwrite it. v0.4.0b2 was used for the opt-in diagnostics on `feature/b04-dimming-feedback`; the owner supplied all three captures. The next unused version is v0.4.0b3, for the owner-supervised dimming pulse test on the same reviewed branch. Publish it only using the beta channel below; it does not establish hardware acceptance of dimming.
 
 ## Publish future releases
 

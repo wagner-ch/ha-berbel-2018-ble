@@ -59,7 +59,7 @@ Stable users do not need to change anything. For beta testing, find the HACS-man
 
 Refresh repository information, install the desired test version and restart HA. Turn the switch **off** to return to stable-only update checks; if already running a beta, explicitly redownload the desired stable release and restart. Beta versions require supervised hardware validation. See [HACS update instructions](https://www.hacs.dev/docs/use/update/) and [release maintainer workflow](RELEASES.md).
 
-**Current release note:** v0.3.0 was accepted on the owner's hood and remains the stable release. The diagnostic-only v0.4.0b2 candidate is intended for supervised dimming research, not a stable brightness-control release. The maintainer publishes betas separately (see RELEASES.md).
+**Current release note:** v0.3.0 was accepted on the owner's hood and remains the stable release. v0.4.0b2 captured dimming feedback; v0.4.0b3 adds a supervised start/stop test action only, not a stable brightness-control release. The maintainer publishes betas separately (see RELEASES.md).
 
 For manual updates, replace only the `berbel_2018_ble` component directory with the selected version, keeping the backup outside `custom_components`, and restart HA. Avoid mixing HACS and manual updates. To roll back, reinstall the known-good version (or restore the saved directory) and restart. Never touch the separate newer-hood integration.
 
@@ -98,7 +98,7 @@ Keep the hood in view and the lift area clear. Test each speed separately and wa
 
 Use the integration entry's three-dot menu → **Enable debug logging**, then reproduce the problem. Disable debug logging to download the logs. The three-dot menu also offers **Download diagnostics**.
 
-### Dimming feedback capture (v0.4.0b2 beta only)
+### Dimming feedback capture (v0.4.0b2/b3 beta only)
 
 This is an experimental, manually triggered diagnostic, not dimming control. Nothing is probed on startup or reconnect. Turn on the light you intend to test using the physical remote, then in **Developer tools → Actions** use YAML mode and perform:
 
@@ -114,6 +114,30 @@ During the capture, wait a few seconds, hold and release the selected light's ph
 After about 70 seconds, open the integration's menu and **Download diagnostics**. The `dimming_capture` object includes UTC timestamps, initial TX/CF snapshots, raw TX/CF notifications, raw unknown-characteristic reads/notifications, and error counts. It keeps at most 512 events, each with at most 512 payload bytes (original length and dropped-event count are included). Download before starting the next capture: the latest capture replaces the previous one, and reload/restart clears it. Review opaque payloads for private data before sharing.
 
 Unsubscribing is attempted automatically at the deadline or when the session ends. If diagnostic cleanup fails while connected, the capture reports `cleanup_failed` and another capture requires a reload or a fresh normal BLE session. If the hood disconnects or either characteristic is unsupported, the result records the interruption/error without automatic probe retry. The ordinary on/off and fan controls are unchanged. No brightness value is inferred.
+
+### Supervised dimming pulse test (v0.4.0b3 beta only)
+
+The three 60-second physical-remote captures found no brightness feedback. This beta tests the original app's source-derived relative start/stop commands; it has no brightness slider. **Do not automate this experimental action.** Keep the hood in view and the original remote available. Do not deliberately disconnect or reload during a pulse.
+
+With the integration ready, turn on the chosen light normally and ensure no diagnostic capture or other command is running. Enable integration debug logging. In **Developer tools → Actions → YAML mode**, perform:
+
+```yaml
+action: berbel_2018_ble.test_dimming_pulse
+data:
+  light: cooktop
+  seconds: 0.5
+  supervised: true
+```
+
+Allowed lights: `cooktop`, `effect`, `ceiling`. Allowed durations: 0.5, 1 or 2 seconds. This is a host-side deadline from the initial write attempt, not a guaranteed physical ramp duration. The hood chooses direction. A single paired stop write is attempted within a bounded cleanup timeout; no feedback confirms actual stop.
+
+For each light:
+1. Start with a visible, already-on light and a 0.5-second pulse. Watch for a brightness change and confirm the ramp physically stops. Wait several seconds to confirm it stays stopped.
+2. Only if the prior pulse stopped, try a 1-second pulse, then optionally a 2-second pulse. Record the observed direction, delay, amount of change and whether it changes direction on the next pulse. Keep other light/fan states unchanged.
+3. Download diagnostics (latest `last_dimming_test` result; replaced by the next started test) and the debug log. `writes_submitted_unconfirmed` means both BLE writes returned, **not** that the light actually stopped.
+
+If dimming continues unexpectedly or a test reports uncertainty, stop testing immediately and use the physical remote to stop dimming or switch off the selected light. Do not repeat commands to recover. A lost link may prevent the paired stop; it will never be retried on reconnect. An uncertain test blocks additional test pulses until the owner checks the lamp and reloads the integration. Do not attempt a deliberate loss-of-link test. No stable release is authorized by a successful software test.
+
 
 
 Or add to `configuration.yaml` (merge into any existing logger section):

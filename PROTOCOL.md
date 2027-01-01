@@ -180,15 +180,32 @@ The supplied HA debug excerpt contains 14 TX notifications and no CF notificatio
 
 The fourth byte was always zero. The only changing bits are the already-known light on/off flags; repeated identical frames provide no observable brightness, ramp direction or progress. Although the tested lights are now identified as cooktop and effect, no precise per-light event timestamps were provided, and the log does not show the ceiling light on. The automatic reversal at both endpoints also means a long hold cannot be assumed to set minimum or maximum brightness. The capture cannot establish whether a separate feedback channel exists, whether all three dimmers behave identically, or whether the apparent full-brightness reset is exact.
 
-The owner gave separate approval to observe the two unidentified readable/notifiable 2018 characteristics on the existing local session, without issuing any control commands. The v0.4.0b2 diagnostic candidate implements a manually triggered, bounded read/notify-only capture; results remain unverified. Keep values opaque until correlated with physical observations. Do not synthesize brightness from TX or from elapsed dimming time. If no accurate absolute feedback/control is found, consider a bounded relative dim action only after the actual app-protocol stop and failure semantics are established.
+### Owner's v0.4.0b2 diagnostic results (2027-01-01)
 
-For supervised evidence collection with v0.3.0, see the B04-A procedure in ROADMAP.md. Do not send these start/stop bytes from the integration yet. The approved probe is opt-in and limited to the existing session; do not write to their characteristic values. Subscribing to notifications may require BLE CCCD configuration, not a control write.
+Three independent 60-second captures during normal physical-remote dimming each completed without errors or dropped events. The aggregate below includes initial TX/CF snapshots, reads and notifications. Values are opaque; the capture does not establish that the unknown characteristics have no other purpose.
+
+| Tested light | TX observations (count) | CF (count) | Unknown 6480cc02… (count) | Unknown ede84c25… (count) | Total |
+|---|---|---|---|---|---:|
+| Cooktop | `08 80 00 00` (11) | `bf 01 00` (3) | `00` (28) | `00` (26) | 68 |
+| Effect | `08 80 00 00` (3), `08 82 00 00` (9) | `bf 01 00` (3) | `00` (26) | `00` (26) | 67 |
+| Ceiling | `08 82 08 00` (9) | `bf 01 00` (3) | `00` (26) | `00` (26) | 64 |
+
+In all 199 events, changes were limited to already-known light state bits; no brightness-related changes appeared. Both unknown characteristics always returned one byte `00` during these captures. Neither a brightness field nor an absolute setter is established. This is negative evidence on the tested hood, not a proof about all models or unobserved values.
+
+The owner also timed the physical remote from maximum to minimum for all three lights: approximately 8–9 seconds, followed by automatic reversal at minimum. Timing is approximate (stopwatch and hood response latency). A roughly 17-second round trip is only an estimate assuming the other ramp direction has similar timing. It is not a calibrated brightness scale or a predictable absolute setter.
+
+### Owner-approved v0.4.0b3 supervised BLE test
+
+The owner separately approved verifying the six source-derived start/stop bytes with short 0.5, 1 or 2 second host-timed pulses. This is **not** hardware acceptance of BLE dimming or a normal automation API. The admin-only test requires that the chosen light is on and its known CF capability is present (ceiling presence only, plus the owner's physical observation). No writes to the extra characteristics. The existing lock and initialized same-session client are required; do not queue tests or retry. Start is attempted once; paired stop is attempted once at the deadline, on interruption, or on uncertain start delivery while the original client remains physically connected. The deadline includes start-write time; stop submission has its own bounded timeout. No stop is sent on a new session. Failed or unavailable stop cannot be assumed safe; an uncertain result blocks further test pulses until the owner checks the lamp and reloads the integration. No deliberate disconnect-mid-ramp tests.
+
+An ATT write submission or repeated TX frame **does not** prove the lamp dimmed or stopped. The result remains unconfirmed and the owner must observe direction, brightness change and physical stop for each light. Use the remote to recover if unexpected dimming continues. No percentages, brightness slider, optimistic state, or unattended dimming controls. See ROADMAP.md B04-A3 and README.md for the supervised procedure.
+
 
 ## Open questions / verification work
 
 - Fan levels and off: owner accepted 00–04 in v0.2.0. After-run configurations beyond the tested hood and command 05 remain unverified. Do not assume 05 is a normal selectable speed or that a successful write alone stops the fan.
 - Full light actions: v0.3.0 exposes 09 and 0d using the independently decoded TX bits and shared confirmation lock. Owner reported v0.3.0 fully functional and stable; retain the individual hardware checklist for regression tests. No separate TX captures were supplied. CF bit 2 gates ceiling presence, CF bit 0 gates effect support; cooktop has no explicit presence flag. Confirm hardware names with owner.
-- Dimming: no confirmed brightness feedback or absolute brightness setter. Start/stop mapping is not enough to derive a reproducible percentage; direction, cycle, end points, timing, disconnect behavior and any additional notifications need observation. Never expose a fabricated brightness slider.
+- Dimming: no confirmed brightness feedback or absolute brightness setter. Start/stop mapping is not enough to derive a reproducible percentage; remote direction/cycle and approximate timing are now known, but smartphone BLE start/stop, actual stop reliability, delay, failure and disconnect behavior remain to be verified. Never expose a fabricated brightness slider.
 - Lift: only directional commands and two movement flags are known. No confirmed stop command, absolute position, limit state or safe behavior on disconnect; investigate via supervised evidence, not blind command probing. Do not model as a position-capable cover until semantics are known.
 - Remote/app coexistence, service registration across repeated reboots, variations across models: check manually. Do not promise broad compatibility based on one hood.
 - No raw command service for routine users. If a standalone diagnostic test is needed, request the owner's approval for specific bytes and explain physical effects first.

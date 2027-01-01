@@ -8,7 +8,7 @@ Current baseline: **v0.3.0, owner reports fully functional and stable** (v0.2.1 
 | B02 | v0.2.0 | Done; owner reports all tests succeeded | Fan on/off and ordinary speed control |
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
-| B04 | v0.4.0 | B04-A opt-in diagnostic candidate; hardware feedback pending | Three dimmable lights |
+| B04 | v0.4.0 | B04-A2 feedback captured; B04-A3 supervised pulse beta pending hardware | Three dimmable lights |
 | B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
@@ -114,7 +114,7 @@ The owner reported v0.3.0 fully functional and stable after the earlier update i
 
 ## B04 — Dimming (evidence first)
 
-Target v0.4.0. After the evidence-only phase, continue read-only feedback investigation on `feature/b04-dimming-feedback` (draft PR #6). Diagnostic candidate manifest v0.4.0b2; no stable release or dimming control is authorized.
+Target v0.4.0. Continue the same B04 branch `feature/b04-dimming-feedback` (draft PR #6). v0.4.0b2 read-only captures completed; v0.4.0b3 is the owner-approved supervised start/stop test, not normal dimming control or a stable release.
 
 ### B04-A — Supervised evidence collection
 
@@ -127,22 +127,30 @@ The existing Android delegate provides three start/stop pairs (see PROTOCOL.md),
 5. If useful, repeat using the original Android app, temporarily disabling the HA integration first so the two clients do not compete. Confirm whether the app exposes a slider, repeats start/stop on touch down/up/cancel, uses a timer, or reports current brightness. Ask the owner for the relevant app-UI event-handler excerpts (e.g. MainActivity.java, including dimmer touch/click handling); do not add decompiled app code to the repository. Re-enable HA afterwards. Do not infer app behavior from command strings alone.
 6. If actual brightness feedback is absent from TX/CF, discuss an explicit opt-in passive probe of the two unknown 2018 characteristics on the existing local GATT session. Only with separate owner approval: read their values and/or subscribe to notifications without writing to the characteristic values, keep all raw data opaque, limit capture, isolate probe failures from normal operation, and unsubscribe on teardown. No extra BLE client or automatic commands. If not authorized, defer the probe.
 
-**2027-01-01 owner observations:** release stops immediately, the next hold reverses direction, and switching off/on appears to restore full brightness. Continuous hold automatically reverses the direction at both brightness limits, so holding longer is not a reliable way to reach a known endpoint. The owner clarified that the supplied log covers cooktop dimming first and effect/normal dimming later, not ceiling dimming. The 14 TX frames contain only three distinct values, with changes limited to the known cooktop/effect on/off flags; no brightness field changes or CF frames were observed. See PROTOCOL.md for the aggregate and limitations. The physical remote behavior is established as reported; actual BLE smartphone dim start/stop, per-light timing/limits and disconnect behavior remain unverified. The owner subsequently approved an opt-in diagnostic probe of the two unknown characteristics.
+**2027-01-01 owner observations:** release stops immediately, the next hold reverses direction, and switching off/on appears to restore full brightness. Continuous hold automatically reverses the direction at both brightness limits, so holding longer is not a reliable way to reach a known endpoint. The owner clarified that the supplied log covers cooktop dimming first and effect/normal dimming later, not ceiling dimming. The 14 TX frames contain only three distinct values, with changes limited to the known cooktop/effect on/off flags; no brightness field changes or CF frames were observed. See PROTOCOL.md for the aggregate and limitations. The physical remote behavior is established as reported; actual BLE smartphone dim start/stop and disconnect behavior remain unverified. The owner subsequently approved an opt-in diagnostic probe of the two unknown characteristics.
 
 Record per-light observations (including lack of change):
 
 | Light | First hold: direction / released stop? | Second hold: direction / released stop? | Limit & off/on memory | TX/CF changed? |
 |---|---|---|---|---|
-| Cooktop | Tested first; direction/timing not individually logged | See general owner observations | See general owner observations; per-light details pending | No decoded brightness change in shared capture |
-| Normal/effect | Tested later; direction/timing not individually logged | See general owner observations | See general owner observations; per-light details pending | No decoded brightness change in shared capture |
-| Ceiling/ambience | Not tested in this capture | Pending | Pending | Pending |
+| Cooktop | Release stops (owner report) | Reverse on next hold | Approx. 8–9s max to min; reverses at endpoints | v0.4.0b2: no brightness feedback |
+| Normal/effect | Release stops (owner report) | Reverse on next hold | Approx. 8–9s max to min; reverses at endpoints | v0.4.0b2: no brightness feedback |
+| Ceiling/ambience | Release stops (owner report) | Reverse on next hold | Approx. 8–9s max to min; reverses at endpoints | v0.4.0b2: no brightness feedback |
 
 ### B04-A2 — Approved diagnostic beta (v0.4.0b2)
 
 - Use the manually invoked administrator action `berbel_2018_ble.capture_dimming_diagnostics` on a ready local session. No startup or reconnect probe, extra client, RX writes, unknown characteristic value writes, or configuration commands. BLE notify enable/disable may configure CCCDs.
 - Observe the two UUIDs in PROTOCOL.md for 60 seconds, using bounded periodic reads and notifications plus the existing TX/CF stream. Serialize individual GATT operations with the existing command lock; no lock during the waiting period. Keep values opaque and return the most recent bounded capture through integration diagnostics. Track errors without logging private paths; stop on session end, attempt unsubscribe before disconnect, and report cleanup failures without retrying capture automatically.
 - Owner publishes the beta via the reviewed branch workflow and tests one physical-remote light at a time, following the README procedure. Download each capture before starting another. Record events/times, brightness behavior and whether normal controls continue to function. A successful software test is not evidence that the extra characteristics carry brightness.
-- No B04-B control implementation or stable release unless actual feedback/stop semantics are established and separately approved.
+- Owner completed three 60-second captures (68, 67, 64 events, no errors/drops). No brightness change in TX/CF; both unknown values were always 00. See PROTOCOL.md for the aggregate. Feedback investigation is complete for these tests; no absolute brightness feedback has been established. No B04-B control implementation or stable release unless actual feedback/stop semantics are established and separately approved.
+
+### B04-A3 — Owner-approved supervised start/stop beta (v0.4.0b3)
+
+- Expose only the admin test action `berbel_2018_ble.test_dimming_pulse`. Require explicit supervised confirmation, a ready current session, an already-on supported light and a duration from 0.5, 1 or 2 seconds. Ceiling CF establishes presence, not a separate dimmer flag; its actual remote dimmer is owner-observed. No normal dimming entities, automations, brightness or direction commands.
+- Use only the three source pairs in PROTOCOL.md, one start and one paired-stop attempt, with a host deadline measured from start submission and a bounded stop write. Reject simultaneous tests/diagnostic capture or busy lock; use the existing shared lock for the entire pulse. Stop early on interruption, capability/light-off change or orderly unload if the original client is still linked; never retry or send stop to another session. No startup or reconnect activation.
+- If start/stop delivery is uncertain, invalidate the original session, block any new experimental pulse until explicit reload after owner verifies the physical lamp, and report a clear error. No claim that a write submission confirms actual stop. Do not deliberately disconnect mid-ramp to test failure; observe only normal short pulses under supervision.
+- Follow the README hardware checklist per light. Start at 0.5s, check visible dimming, direction, stable brightness after stop, other lights/fan unchanged. Try 1s or 2s only if the previous test has physically stopped. Record logs and `last_dimming_test` in downloaded diagnostics. Stop testing if a lamp keeps ramping; use its ordinary remote or switch it off. A successful software test does not establish hardware acceptance.
+- After owner observations, decide whether bounded relative controls are feasible. No stable release or B04-B until explicit stop/failure assessment and acceptance.
 
 ### B04-B — Implementation only after evidence
 

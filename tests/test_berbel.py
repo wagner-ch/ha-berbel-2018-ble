@@ -84,7 +84,7 @@ fake_module("homeassistant.helpers.device_registry", DeviceInfo=dict)
 fake_module("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
 fake_module("homeassistant.config_entries", ConfigEntryState=types.SimpleNamespace(LOADED=object()))
 fake_module("homeassistant.helpers.service", async_register_admin_service=lambda *a, **k: None)
-fake_module("voluptuous", Schema=lambda value: value)
+fake_module("voluptuous", Schema=lambda value: value, Required=lambda value: value, In=tuple)
 services = importlib.import_module("berbel_2018_ble.services")
 package.BerbelConfigEntry = object
 fan = importlib.import_module("berbel_2018_ble.fan")
@@ -94,7 +94,10 @@ light = importlib.import_module("berbel_2018_ble.light")
 class ServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_admin_only_action_targets_single_loaded_entry(self):
         calls = []
-        runtime = types.SimpleNamespace(start_dimming_capture=lambda entry: calls.append(entry))
+        pulse = AsyncMock()
+        runtime = types.SimpleNamespace(
+            start_dimming_capture=lambda entry: calls.append(entry), test_dimming_pulse=pulse
+        )
         entry = types.SimpleNamespace(state=services.ConfigEntryState.LOADED, runtime_data=runtime)
         entries = [entry]
         hass = types.SimpleNamespace(config_entries=types.SimpleNamespace(
@@ -103,21 +106,33 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         registered = {}
 
         def register(host, domain, name, handler, *, schema):
-            registered.update(host=host, domain=domain, name=name, handler=handler, schema=schema)
+            registered[name] = dict(host=host, domain=domain, handler=handler, schema=schema)
 
         with patch.object(services, "async_register_admin_service", register):
             services.async_setup_services(hass)
-        self.assertIs(registered["host"], hass)
-        self.assertEqual(registered["domain"], const.DOMAIN)
-        self.assertEqual(registered["name"], "capture_dimming_diagnostics")
-        self.assertEqual(registered["schema"], {})
+        self.assertEqual(set(registered), {"capture_dimming_diagnostics", "test_dimming_pulse"})
+        diag = registered["capture_dimming_diagnostics"]
+        test = registered["test_dimming_pulse"]
+        self.assertIs(diag["host"], hass)
+        self.assertEqual(diag["domain"], const.DOMAIN)
+        self.assertEqual(diag["schema"], {})
+        self.assertIs(test["host"], hass)
+        self.assertEqual(test["domain"], const.DOMAIN)
+        self.assertEqual(set(test["schema"]), {"light", "seconds", "supervised"})
         self.assertEqual(calls, [])  # Registration has no BLE side effects.
-        await registered["handler"](None)
+        await diag["handler"](None)
         self.assertEqual(calls, [entry])
+        call = types.SimpleNamespace(data={"light": "cooktop", "seconds": "0.5", "supervised": False})
+        with self.assertRaisesRegex(FakeHAError, "Confirm"):
+            await test["handler"](call)
+        pulse.assert_not_awaited()
+        call.data["supervised"] = True
+        await test["handler"](call)
+        pulse.assert_awaited_once_with(entry, const.LightChannel.COOKTOP, 0.5)
         for invalid in ([], [types.SimpleNamespace(state="not_loaded")], [entry, entry]):
             entries[:] = invalid
             with self.assertRaisesRegex(FakeHAError, "must be loaded"):
-                await registered["handler"](None)
+                await diag["handler"](None)
         self.assertEqual(calls, [entry])
 
 
@@ -258,6 +273,9 @@ class FakeClient:
                 self.emit(const.TX_UUID, tx.hex())
             elif data in const.FAN_COMMANDS:
                 self.set_level(const.FAN_COMMANDS.index(data))
+            elif data in (b"\x0f", b"\x10", b"\x11", b"\x12", b"\x25", b"\x26"):
+                # No brightness/stop feedback is known from the hood.
+                pass
             else:
                 raise AssertionError(f"Unexpected write {data!r}")
 
@@ -796,6 +814,261 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0d", False)])
         self.assertFalse(self.hood.available)
         await session
+
+    def _pulse_entry(self):
+        return types.SimpleNamespace(async_create_background_task=(
+            lambda hass, coro, name: asyncio.create_task(coro, name=name)
+        ))
+
+    async def pulse(self, light=const.LightChannel.COOKTOP, seconds=0.5):
+        await self.hood.test_dimming_pulse(self._pulse_entry(), light, seconds)
+
+    async def wait_for_pulse_start(self):
+        async with asyncio.timeout(1):
+            while not self.client.writes:
+                await checkpoint()
+
+    async def test_pulse_exact_bytes_duration_and_no_fake_brightness(self):
+        await self.start_session()
+        self.client.emit(const.TX_UUID, "08 82 08 00")
+        initial = self.hood.state
+        # Independently specify the wire values for the three source pairs.
+        for channel, start, stop in (
+            (const.LightChannel.COOKTOP, b"\x0f", b"\x10"),
+            (const.LightChannel.EFFECT, b"\x11", b"\x12"),
+            (const.LightChannel.CEILING, b"\x25", b"\x26"),
+        ):
+            begin = asyncio.get_running_loop().time()
+            await self.pulse(channel)
+            elapsed = asyncio.get_running_loop().time() - begin
+            self.assertGreaterEqual(elapsed, 0.49)
+            self.assertEqual(self.client.writes[-2:], [
+                (const.RX_UUID, start, False), (const.RX_UUID, stop, False),
+            ])
+            result = self.hood.diagnostics()["last_dimming_test"]
+            self.assertEqual(result["status"], "writes_submitted_unconfirmed")
+            self.assertFalse(result["physical_stop_confirmed"])
+            self.assertEqual(result["requested_seconds"], 0.5)
+            self.assertEqual(self.hood.state, initial)
+            self.assertTrue(self.hood.available)
+        self.assertEqual(len(self.client.writes), 6)
+
+    async def test_pulse_requires_ready_on_capable_and_valid_duration(self):
+        with self.assertRaisesRegex(FakeHAError, "not initialized"):
+            await self.pulse()
+        await self.start_session()
+        for bad in (0, 0.2, 1.5, 3, True, float("nan"), "1"):
+            with self.assertRaisesRegex(FakeHAError, "duration"):
+                await self.pulse(seconds=bad)
+        with self.assertRaisesRegex(FakeHAError, "Invalid"):
+            await self.pulse("not_a_light")
+        with self.assertRaisesRegex(FakeHAError, "Turn on"):
+            await self.pulse(const.LightChannel.EFFECT)  # Initial effect off.
+        self.client.emit(const.CF_UUID, "8f 01 00")  # no dim flags
+        with self.assertRaisesRegex(FakeHAError, "Turn on"):
+            await self.pulse()
+        self.assertEqual(self.client.writes, [])
+
+    async def test_pulse_serializes_control_and_rejects_other_tests(self):
+        await self.start_session()
+        async with self.hood._command_lock:
+            with self.assertRaisesRegex(FakeHAError, "busy"):
+                await self.pulse()
+        running = asyncio.create_task(self.pulse())
+        await self.wait_for_pulse_start()
+        with self.assertRaisesRegex(FakeHAError, "busy"):
+            await self.pulse()
+        with self.assertRaisesRegex(FakeHAError, "test already running"):
+            self.start_capture()
+        fan_task = asyncio.create_task(self.hood.set_fan_level(1))
+        await checkpoint()
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0f", False)])
+        await running
+        await fan_task
+        self.assertEqual(self.client.writes, [
+            (const.RX_UUID, b"\x0f", False), (const.RX_UUID, b"\x10", False),
+            (const.RX_UUID, b"\x01", False),
+        ])
+
+    async def test_pulse_refuses_when_probe_running(self):
+        await self.start_session()
+        capture = self.start_capture()
+        with self.assertRaisesRegex(FakeHAError, "busy"):
+            await self.pulse()
+        self.hood._invalidate()
+        await capture
+        self.assertEqual(self.client.writes, [])
+
+    async def test_pulse_caller_cancellation_sends_stop_once(self):
+        await self.start_session()
+        task = asyncio.create_task(self.pulse(seconds=2))
+        await self.wait_for_pulse_start()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 1)
+        self.assertEqual(self.client.writes, [
+            (const.RX_UUID, b"\x0f", False), (const.RX_UUID, b"\x10", False),
+        ])
+        result = self.hood.diagnostics()["last_dimming_test"]
+        self.assertEqual(result["status"], "interrupted_stop_submitted")
+        self.assertTrue(self.hood.available)
+
+    async def test_pulse_cancel_during_stop_does_not_cancel_paired_write(self):
+        await self.start_session()
+        stop_entered = asyncio.Event()
+        stop_released = asyncio.Event()
+        original = self.client.write_gatt_char
+
+        async def write(uuid, data, response):
+            await original(uuid, data, response)
+            if data == b"\x10":
+                stop_entered.set()
+                await stop_released.wait()
+
+        self.client.write_gatt_char = write
+        task = asyncio.create_task(self.pulse())
+        await asyncio.wait_for(stop_entered.wait(), 1)
+        task.cancel()
+        await checkpoint()
+        self.assertFalse(task.done())
+        stop_released.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 1)
+        self.assertEqual(self.hood.diagnostics()["last_dimming_test"]["stop_write"], "submitted")
+        self.assertEqual(len(self.client.writes), 2)
+
+    async def test_pulse_managed_task_cancellation_during_start_attempts_stop(self):
+        session = await self.start_session()
+        original = self.client.write_gatt_char
+
+        async def write(uuid, data, response):
+            await original(uuid, data, response)
+            if data == b"\x0f":
+                await asyncio.Event().wait()
+
+        self.client.write_gatt_char = write
+        task = asyncio.create_task(self.pulse(seconds=2))
+        await self.wait_for_pulse_start()
+        self.hood._pulse_task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 1)
+        await session
+        self.assertEqual(self.client.writes, [
+            (const.RX_UUID, b"\x0f", False), (const.RX_UUID, b"\x10", False),
+        ])
+        result = self.hood.diagnostics()["last_dimming_test"]
+        self.assertEqual(result["start_write"], "uncertain_cancelled")
+        self.assertEqual(result["stop_write"], "submitted")
+        self.assertTrue(self.hood.diagnostics()["dimming_test_blocked"])
+
+    async def test_pulse_start_exception_attempts_one_stop_and_blocks(self):
+        session = await self.start_session()
+        original = self.client.write_gatt_char
+
+        async def write(uuid, data, response):
+            await original(uuid, data, response)
+            if data == b"\x0f":
+                raise RuntimeError("start uncertain")
+
+        self.client.write_gatt_char = write
+        with self.assertRaisesRegex(FakeHAError, "uncertain"):
+            await self.pulse()
+        await session
+        self.assertEqual(self.client.writes, [
+            (const.RX_UUID, b"\x0f", False), (const.RX_UUID, b"\x10", False),
+        ])
+        self.assertTrue(self.hood.diagnostics()["dimming_test_blocked"])
+        self.assertFalse(self.hood.available)
+        self.client = FakeClient(events=self.events)
+        await self.start_session()
+        with self.assertRaisesRegex(FakeHAError, "reload"):
+            await self.pulse()
+        self.assertEqual(self.client.writes, [])
+
+    async def test_pulse_slow_start_uses_deadline_and_attempts_stop(self):
+        session = await self.start_session()
+        original = self.client.write_gatt_char
+
+        async def write(uuid, data, response):
+            await original(uuid, data, response)
+            if data == b"\x0f":
+                await asyncio.Event().wait()
+
+        self.client.write_gatt_char = write
+        with self.assertRaisesRegex(FakeHAError, "uncertain"):
+            await asyncio.wait_for(self.pulse(), 1)
+        await session
+        result = self.hood.diagnostics()["last_dimming_test"]
+        self.assertEqual(result["start_write"], "uncertain_TimeoutError")
+        self.assertEqual(result["stop_write"], "submitted")
+        self.assertEqual(len(self.client.writes), 2)
+
+    async def test_pulse_stop_timeout_no_retry_and_rejects_queued_command(self):
+        session = await self.start_session()
+        original = self.client.write_gatt_char
+
+        async def write(uuid, data, response):
+            await original(uuid, data, response)
+            if data == b"\x10":
+                await asyncio.Event().wait()
+
+        self.client.write_gatt_char = write
+        with patch.object(connection, "DIM_STOP_TIMEOUT", 0.03):
+            task = asyncio.create_task(self.pulse())
+            await self.wait_for_pulse_start()
+            queued = asyncio.create_task(self.hood.set_fan_level(1))
+            with self.assertRaisesRegex(FakeHAError, "uncertain"):
+                await task
+            with self.assertRaises(FakeHAError):
+                await queued
+        await session
+        self.assertEqual(self.hood.diagnostics()["last_dimming_test"]["stop_write"], "uncertain_TimeoutError")
+        self.assertEqual(len(self.client.writes), 2)
+
+    async def test_pulse_physical_off_aborts_and_stops(self):
+        await self.start_session()
+        task = asyncio.create_task(self.pulse(seconds=2))
+        await self.wait_for_pulse_start()
+        self.client.emit(const.TX_UUID, "00 80 08 00")
+        with self.assertRaisesRegex(FakeHAError, "interrupted"):
+            await asyncio.wait_for(task, 1)
+        self.assertEqual(self.client.writes, [
+            (const.RX_UUID, b"\x0f", False), (const.RX_UUID, b"\x10", False),
+        ])
+        self.assertFalse(self.hood.state.cooktop)
+        self.assertTrue(self.hood.available)
+
+    async def test_pulse_lost_link_never_stops_new_session(self):
+        session = await self.start_session()
+        task = asyncio.create_task(self.pulse(seconds=2))
+        await self.wait_for_pulse_start()
+        self.client.is_connected = False
+        self.hood._disconnected(self.client)
+        with self.assertRaisesRegex(FakeHAError, "uncertain"):
+            await asyncio.wait_for(task, 1)
+        await session
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0f", False)])
+        self.assertEqual(self.hood.diagnostics()["last_dimming_test"]["stop_write"], "not_connected")
+        self.client = FakeClient(events=self.events)
+        await self.start_session()
+        self.assertEqual(self.client.writes, [])
+
+    async def test_pulse_unload_attempts_stop_before_disconnect(self):
+        session = await self.start_session()
+        self.hood._task = session
+        original = self.client.write_gatt_char
+
+        async def write(uuid, data, response):
+            self.events.append("write:" + data.hex())
+            await original(uuid, data, response)
+
+        self.client.write_gatt_char = write
+        task = asyncio.create_task(self.pulse(seconds=2))
+        await self.wait_for_pulse_start()
+        await asyncio.wait_for(self.hood.stop(), 1)
+        with self.assertRaisesRegex(FakeHAError, "interrupted"):
+            await task
+        self.assertEqual(self.events[-4:], ["write:0f", "write:10", "disconnect", "unregister"])
 
     def start_capture(self):
         entry = types.SimpleNamespace(async_create_background_task=(

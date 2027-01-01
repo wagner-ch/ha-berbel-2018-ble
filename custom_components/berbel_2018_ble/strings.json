@@ -22,6 +22,24 @@
     "capture_dimming_diagnostics": {
       "name": "Capture dimming diagnostics",
       "description": "Observe two unknown BLE characteristics and TX/CF for 60 seconds. Operate the lights using the physical remote, then download integration diagnostics. No hood control commands are sent."
+    },
+    "test_dimming_pulse": {
+      "name": "Test dimming pulse (experimental)",
+      "description": "Supervised hardware test only. Sends one source-derived start/stop pair, without brightness or physical stop confirmation. Keep the remote handy; never automate.",
+      "fields": {
+        "light": {
+          "name": "Light",
+          "description": "Choose the supported light that is already on."
+        },
+        "seconds": {
+          "name": "Duration",
+          "description": "Choose 0.5, 1 or 2 seconds. Start at 0.5 seconds."
+        },
+        "supervised": {
+          "name": "Supervised",
+          "description": "Confirm you are watching the hood and have the physical remote available."
+        }
+      }
     }
   }
 }

@@ -50,6 +50,15 @@ class PackagingTests(unittest.TestCase):
             self.assertTrue(metadata["name"])
             self.assertIn("60 seconds", metadata["description"])
 
+    def test_supervised_dimming_action_metadata(self):
+        action = "test_dimming_pulse"
+        self.assertIn(action + ":", (PACKAGE / "services.yaml").read_text())
+        for path in ("strings.json", "translations/en.json"):
+            metadata = json.loads((PACKAGE / path).read_text())["services"][action]
+            self.assertTrue(metadata["name"])
+            self.assertEqual(set(metadata["fields"]), {"light", "seconds", "supervised"})
+            self.assertIn("never automate", metadata["description"].lower())
+
     def test_icon_and_readme_links(self):
         png = (PACKAGE / "brand/icon.png").read_bytes()
         self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")

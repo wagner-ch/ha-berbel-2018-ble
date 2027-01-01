@@ -1,4 +1,4 @@
-"""Manually requested, admin-only diagnostic action."""
+"""Manually requested, admin-only diagnostic and supervised test actions."""
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntryState
@@ -6,12 +6,12 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.service import async_register_admin_service
 
-from .const import DOMAIN
+from .const import DIM_TEST_SECONDS, DOMAIN, LightChannel
 
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    async def capture_dimming_diagnostics(call: ServiceCall) -> None:
+    def loaded_entry():
         # This integration intentionally supports exactly one hood.
         entries = [
             entry for entry in hass.config_entries.async_entries(DOMAIN)
@@ -19,10 +19,32 @@ def async_setup_services(hass: HomeAssistant) -> None:
         ]
         if len(entries) != 1:
             raise ServiceValidationError("Exactly one Berbel hood must be loaded")
-        entry = entries[0]
+        return entries[0]
+
+    async def capture_dimming_diagnostics(call: ServiceCall) -> None:
+        entry = loaded_entry()
         entry.runtime_data.start_dimming_capture(entry)
+
+    async def test_dimming_pulse(call: ServiceCall) -> None:
+        if call.data["supervised"] is not True:
+            raise ServiceValidationError("Confirm that you are watching the hood and have the remote")
+        entry = loaded_entry()
+        seconds = call.data["seconds"]
+        if isinstance(seconds, str):
+            seconds = float(seconds)
+        await entry.runtime_data.test_dimming_pulse(
+            entry, LightChannel(call.data["light"]), seconds
+        )
 
     async_register_admin_service(
         hass, DOMAIN, "capture_dimming_diagnostics", capture_dimming_diagnostics,
         schema=vol.Schema({}),
+    )
+    async_register_admin_service(
+        hass, DOMAIN, "test_dimming_pulse", test_dimming_pulse,
+        schema=vol.Schema({
+            vol.Required("light"): vol.In([channel.value for channel in LightChannel]),
+            vol.Required("seconds"): vol.In((*DIM_TEST_SECONDS, "0.5", "1", "2")),
+            vol.Required("supervised"): bool,
+        }),
     )

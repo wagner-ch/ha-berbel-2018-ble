@@ -12,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
     ADAPTER_AUTO, CF_UUID, COMMAND_TIMEOUT, CONFIRM_TIMEOUT, CONNECT_TIMEOUT,
+    DIM_STOP_TIMEOUT, DIM_TEST_CAPABILITIES, DIM_TEST_PULSES, DIM_TEST_SECONDS,
     FAN_COMMANDS, FAN_SPEED_COUNT, INITIAL_TIMEOUT, LIGHT_CAPABILITIES, LIGHT_TOGGLES,
     LightChannel, RX_UUID, SERVICE_UUID, TX_UUID,
 )
@@ -54,6 +55,11 @@ class BerbelConnection:
         self._dimming_task: asyncio.Task | None = None
         self._dimming_result: dict | None = None
         self._dimming_cleanup_failed_session: asyncio.Event | None = None
+        self._pulse_task: asyncio.Task | None = None
+        self._pulse_abort: asyncio.Event | None = None
+        self._pulse_channel: LightChannel | None = None
+        self._pulse_blocked = False
+        self._last_pulse: dict | None = None
 
     @property
     def available(self) -> bool:
@@ -83,6 +89,8 @@ class BerbelConnection:
     def _invalidate(self) -> None:
         self._ready = False
         self._session_end.set()
+        if self._pulse_abort is not None:
+            self._pulse_abort.set()
         self._publish()
 
     def _find_device(self):
@@ -140,6 +148,11 @@ class BerbelConnection:
             _LOGGER.warning("Ignoring invalid Berbel %s packet: %s", kind, raw.hex(" "))
             return
         _LOGGER.debug("Berbel %s: %s", kind, raw.hex(" "))
+        if (
+            self._pulse_abort is not None and self._pulse_channel is not None
+            and not self._can_dim(self._pulse_channel)
+        ):
+            self._pulse_abort.set()
         if self._dimming_probe is not None:
             self._dimming_probe.record_state(
                 TX_UUID if kind == "TX" else CF_UUID, "notify", raw
@@ -219,6 +232,7 @@ class BerbelConnection:
         finally:
             self._invalidate()
             try:
+                await self._wait_for_pulse()
                 # The event stops polling; allow the probe to unsubscribe
                 # before dropping the original link and local GATT service.
                 if self._dimming_task is not None:
@@ -367,6 +381,168 @@ class BerbelConnection:
 
         await self._command("fan level", prepare)
 
+    def _can_dim(self, channel: LightChannel) -> bool:
+        return bool(
+            self.state is not None and getattr(self.state, channel.value)
+            and self.supports_light(channel) and self.config is not None
+            and self.config.get(DIM_TEST_CAPABILITIES[channel]) is True
+        )
+
+    async def _wait_for_pulse(self) -> None:
+        """Abort is signalled by invalidation; let the same-session stop finish."""
+        task = self._pulse_task
+        if task is not None and not task.done():
+            # Session teardown waits before disconnecting. Shield the pulse
+            # if the session coroutine is cancelled during that wait.
+            waiter = asyncio.gather(task, return_exceptions=True)
+            try:
+                await asyncio.shield(waiter)
+            except asyncio.CancelledError:
+                await asyncio.shield(waiter)
+                raise
+
+    async def test_dimming_pulse(self, entry, channel: LightChannel, seconds: float) -> None:
+        """Run one supervised experimental pulse; never queue or repeat a start."""
+        if not isinstance(channel, LightChannel):
+            raise HomeAssistantError("Invalid Berbel dimming test light")
+        if type(seconds) not in (int, float) or seconds not in DIM_TEST_SECONDS:
+            raise HomeAssistantError("Berbel test duration must be 0.5, 1 or 2 seconds")
+        client, session_end = self.client, self._session_end
+        if client is None or not self.available:
+            raise HomeAssistantError("Berbel is not initialized or connected")
+        if self._pulse_blocked:
+            raise HomeAssistantError(
+                "Previous dimming test uncertain; check the light with the remote and reload Berbel"
+            )
+        if (
+            self._command_lock.locked()
+            or (self._pulse_task is not None and not self._pulse_task.done())
+            or (self._dimming_task is not None and not self._dimming_task.done())
+        ):
+            raise HomeAssistantError("Berbel is busy; dimming test not queued")
+        if not self._can_dim(channel):
+            raise HomeAssistantError("Turn on the supported light before testing dimming")
+
+        abort = asyncio.Event()
+        self._pulse_abort = abort
+        self._pulse_channel = channel
+        task = entry.async_create_background_task(
+            self.hass, self._execute_dimming_pulse(client, session_end, channel, float(seconds), abort),
+            name="berbel supervised dimming test",
+        )
+        self._pulse_task = task
+        try:
+            # Caller cancellation requests early stop, never cancels the paired
+            # cleanup write on the in-flight task.
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            abort.set()
+            await self._wait_for_pulse()
+            raise
+        finally:
+            if task.done() and self._pulse_task is task:
+                self._pulse_task = None
+                self._pulse_abort = None
+                self._pulse_channel = None
+
+    async def _execute_dimming_pulse(
+        self, client: BleakClient, session_end: asyncio.Event,
+        channel: LightChannel, seconds: float, abort: asyncio.Event,
+    ) -> None:
+        def is_current() -> bool:
+            return self.client is client and self._session_end is session_end
+
+        # No waiting/queueing behind an intervening command. Once acquired,
+        # retain the common lock for the entire start/wait/stop operation.
+        if self._command_lock.locked():
+            raise HomeAssistantError("Berbel is busy; dimming test not queued")
+        async with self._command_lock:
+            if abort.is_set() or not is_current() or not self.available:
+                raise HomeAssistantError("Berbel session ended before dimming test")
+            if not self._can_dim(channel):
+                raise HomeAssistantError("Turn on the supported light before testing dimming")
+
+            start, stop = DIM_TEST_PULSES[channel]
+            result = {
+                "light": channel.value, "requested_seconds": seconds,
+                "started_at": datetime.now(timezone.utc).isoformat(),
+                "start_byte": start.hex(), "stop_byte": stop.hex(),
+                "start_write": "attempted", "stop_write": "not_attempted",
+                "status": "running", "physical_stop_confirmed": False,
+            }
+            self._last_pulse = result
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + seconds
+            cancelled = False
+            try:
+                _LOGGER.info("Berbel supervised %s dimming start: %s (%.1fs)", channel.value, start.hex(), seconds)
+                # The start write consumes part of the pulse budget. A slow or
+                # uncertain write does NOT extend the intended hold time.
+                async with asyncio.timeout_at(deadline):
+                    await client.write_gatt_char(RX_UUID, start, response=False)
+                result["start_write"] = "submitted"
+                if not is_current() or not self.available:
+                    abort.set()
+                if not abort.is_set():
+                    try:
+                        async with asyncio.timeout_at(deadline):
+                            await abort.wait()
+                    except TimeoutError:
+                        pass  # Normal pulse deadline.
+            except asyncio.CancelledError:
+                cancelled = True
+                abort.set()
+                if result["start_write"] != "submitted":
+                    result["start_write"] = "uncertain_cancelled"
+            except Exception as exc:
+                result["start_write"] = "uncertain_" + type(exc).__name__
+                abort.set()
+            finally:
+                # A failed start may have reached the hood. Attempt one paired
+                # stop only if the ORIGINAL client is still physically linked,
+                # including during orderly invalidation/unload. No new-session
+                # stop, retry or attempt after a start that was never issued.
+                if is_current() and client.is_connected:
+                    _LOGGER.info("Berbel supervised %s dimming stop: %s", channel.value, stop.hex())
+                    try:
+                        async with asyncio.timeout(DIM_STOP_TIMEOUT):
+                            await client.write_gatt_char(RX_UUID, stop, response=False)
+                        result["stop_write"] = "submitted"
+                    except asyncio.CancelledError:
+                        result["stop_write"] = "uncertain_cancelled"
+                        cancelled = True
+                    except Exception as exc:
+                        result["stop_write"] = "uncertain_" + type(exc).__name__
+                else:
+                    result["stop_write"] = "not_connected"
+
+                if (
+                    result["start_write"] != "submitted" or result["stop_write"] != "submitted"
+                    or not is_current() or not client.is_connected
+                ):
+                    result["status"] = "uncertain"
+                    # Block additional tests even after ordinary reconnect. Only
+                    # the owner, after checking the actual lamp, may reload.
+                    self._pulse_blocked = True
+                    if is_current():
+                        self.last_error = "Dimming test uncertain; check light with physical remote"
+                        self._invalidate()
+                    _LOGGER.warning("Berbel dimming test uncertain; check the light with physical remote")
+                elif abort.is_set() or cancelled:
+                    result["status"] = "interrupted_stop_submitted"
+                else:
+                    result["status"] = "writes_submitted_unconfirmed"
+                result["finished_at"] = datetime.now(timezone.utc).isoformat()
+                _LOGGER.info("Berbel supervised %s dimming test: %s; physical stop not confirmed",
+                             channel.value, result["status"])
+
+            if cancelled:
+                raise asyncio.CancelledError
+            if result["status"] == "uncertain":
+                raise HomeAssistantError("Dimming test uncertain; check the light with the physical remote before reloading")
+            if result["status"] == "interrupted_stop_submitted":
+                raise HomeAssistantError("Dimming test interrupted; stop submitted, check the actual light")
+
     def start_dimming_capture(self, entry) -> None:
         """Explicit one-shot diagnostic on the already initialized session."""
         client = self.client
@@ -375,6 +551,8 @@ class BerbelConnection:
             raise HomeAssistantError("Berbel is not initialized or connected")
         if self._dimming_task is not None and not self._dimming_task.done():
             raise HomeAssistantError("Berbel dimming diagnostics already running")
+        if self._pulse_task is not None and not self._pulse_task.done():
+            raise HomeAssistantError("Berbel dimming test already running")
         if self._dimming_cleanup_failed_session is session_end:
             raise HomeAssistantError("Reload Berbel before another diagnostic capture")
 
@@ -430,6 +608,8 @@ class BerbelConnection:
             "cf_count": self.cf_count,
             "state": asdict(self.state) if self.state is not None else None,
             "capabilities": self.config,
+            "last_dimming_test": self._last_pulse.copy() if self._last_pulse else None,
+            "dimming_test_blocked": self._pulse_blocked,
             "dimming_capture": (
                 self._dimming_probe.snapshot() if self._dimming_probe else self._dimming_result
             ),

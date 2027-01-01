@@ -1,1 +1,27 @@
 capture_dimming_diagnostics: {}
+
+test_dimming_pulse:
+  fields:
+    light:
+      required: true
+      selector:
+        select:
+          options:
+            - cooktop
+            - effect
+            - ceiling
+    seconds:
+      required: true
+      selector:
+        select:
+          options:
+            - label: 0.5 seconds
+              value: "0.5"
+            - label: 1 second
+              value: "1"
+            - label: 2 seconds
+              value: "2"
+    supervised:
+      required: true
+      selector:
+        boolean:

@@ -76,6 +76,12 @@ class PackagingTests(unittest.TestCase):
             self.assertIn("never automate", metadata["description"].lower())
             self.assertIn("not actual motion", metadata["description"].lower())
 
+    def test_lift_button_metadata(self):
+        for path in ("strings.json", "translations/en.json"):
+            metadata = json.loads((PACKAGE / path).read_text())["entity"]["button"]
+            for command in ("up", "down", "stop"):
+                self.assertEqual(metadata["lift_" + command]["name"], "Lift " + command)
+
     def test_brightness_calibration_metadata(self):
         for path in ("strings.json", "translations/en.json"):
             metadata = json.loads((PACKAGE / path).read_text())

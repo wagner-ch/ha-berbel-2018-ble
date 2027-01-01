@@ -358,8 +358,8 @@ class FakeClient:
                 tx[byte] ^= mask
                 self.emit(const.TX_UUID, tx.hex())
             elif data in (b"\x0a", b"\x0b"):
-                # Model the owner's remote selection behavior, not physical
-                # travel/position or verification of actual BLE behavior.
+                # Model the verified direction-selection behavior, not
+                # physical travel, position or hardware timing.
                 tx = self.tx[:]
                 current = ((tx[0] >> 7) & 1) | ((tx[1] & 1) << 1)
                 requested = 1 if data == b"\x0a" else 2
@@ -1056,6 +1056,8 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         added = []
         await button.async_setup_entry(None, entry, added.extend)
         self.assertEqual(added, [])  # No optimistic entities before CF/TX.
+        # Keep the original dim-only assertions with lift capability absent.
+        self.client.initial_cf = "b7 01 00"
         await self.start_session()
         self.assertEqual({entity._channel for entity in added}, set(const.LightChannel))
         self.assertEqual(len(added), 3)
@@ -1069,14 +1071,14 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.client.emit(const.TX_UUID, "08 82 08 00")
         self.assertTrue(effect.available)
         self.assertEqual(effect.updates, 1)
-        self.client.emit(const.CF_UUID, "bf 01 00")
+        self.client.emit(const.CF_UUID, "b7 01 00")
         self.assertEqual(len(added), 3)
-        self.client.emit(const.CF_UUID, "8f 01 00")
+        self.client.emit(const.CF_UUID, "87 01 00")
         self.assertFalse(effect.available)
         self.assertEqual(len(added), 3)
         effect.remove_listener()
         updates = effect.updates
-        self.client.emit(const.CF_UUID, "bf 01 00")
+        self.client.emit(const.CF_UUID, "b7 01 00")
         self.assertEqual(effect.updates, updates)
         for cleanup in unload:
             cleanup()
@@ -1095,6 +1097,128 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
             cleanup()
         self.client.emit(const.CF_UUID, "bf 01 00")
         self.assertEqual(len(added), 1)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_lift_buttons_discovery_lifecycle_and_stable_ids(self):
+        entry, unload = self._button_entry()
+        added = []
+        self.client.initial_cf = "b7 01 00"  # All dimmers, no lift.
+        await button.async_setup_entry(None, entry, added.extend)
+        self.assertEqual(added, [])
+        await self.start_session()
+        self.assertEqual(len(added), 3)
+        self.assertTrue(all(isinstance(e, button.BerbelDimButton) for e in added))
+        # The discovery listener must stay alive even after all dim buttons
+        # have been created, so a later valid lift capability is handled.
+        self.client.emit(const.CF_UUID, "bf 01 00")
+        lifts = {e._command: e for e in added if isinstance(e, button.BerbelLiftButton)}
+        self.assertEqual(set(lifts), set(const.LiftCommand))
+        self.assertEqual(len(added), 6)
+        for command, entity in lifts.items():
+            self.assertEqual(entity._attr_unique_id, f"{TEST_ADDRESS}_lift_{command.value}")
+            self.assertEqual(entity._attr_translation_key, "lift_" + command.value)
+            self.assertEqual(entity._attr_device_info["identifiers"], {(const.DOMAIN, TEST_ADDRESS)})
+            await entity.async_added_to_hass()
+        self.assertTrue(lifts[const.LiftCommand.UP].available)
+        self.assertTrue(lifts[const.LiftCommand.DOWN].available)
+        self.assertFalse(lifts[const.LiftCommand.STOP].available)
+        self.client.emit(const.TX_UUID, "00 81 08 00")
+        self.assertTrue(lifts[const.LiftCommand.STOP].available)
+        self.assertEqual(lifts[const.LiftCommand.STOP].updates, 1)
+        self.client.emit(const.CF_UUID, "b7 01 00")
+        self.assertTrue(all(not e.available for e in lifts.values()))
+        self.client.emit(const.CF_UUID, "bf 01 00")
+        self.assertTrue(all(e.available for e in lifts.values()))
+        self.assertEqual(len(added), 6)
+        for entity in lifts.values():
+            entity.remove_listener()
+        updates = [e.updates for e in lifts.values()]
+        self.client.emit(const.TX_UUID, "00 80 08 00")
+        self.assertEqual([e.updates for e in lifts.values()], updates)
+        for cleanup in unload:
+            cleanup()
+        self.assertEqual(self.client.writes, [])
+
+    async def test_lift_buttons_initial_capability_and_no_automatic_writes(self):
+        entry, unload = self._button_entry()
+        added = []
+        await self.start_session()
+        await button.async_setup_entry(None, entry, added.extend)
+        self.assertEqual(len(added), 6)
+        self.assertEqual(len([e for e in added if isinstance(e, button.BerbelLiftButton)]), 3)
+        self.client.emit(const.CF_UUID, "bf 01 00")
+        self.assertEqual(len(added), 6)
+        for cleanup in unload:
+            cleanup()
+        self.assertEqual(self.client.writes, [])
+
+    async def test_lift_buttons_press_exact_bytes_reverse_stop_and_no_repeat(self):
+        await self.start_session()
+        entry, _ = self._button_entry()
+        up, down, stop = (button.BerbelLiftButton(entry, command) for command in
+                          (const.LiftCommand.UP, const.LiftCommand.DOWN, const.LiftCommand.STOP))
+        self.assertFalse(stop.available)
+        await down.async_press()
+        self.assertTrue(stop.available)
+        await down.async_press()  # No second toggle.
+        self.assertEqual(self.hood.state.lift_selection, const.LiftSelection.DOWN)
+        await up.async_press()
+        await up.async_press()
+        self.assertEqual(self.hood.state.lift_selection, const.LiftSelection.UP)
+        await stop.async_press()
+        self.assertFalse(stop.available)
+        await up.async_press()
+        await down.async_press()
+        await stop.async_press()
+        self.assertFalse(stop.available)
+        self.assertEqual(self.client.writes, [
+            (const.RX_UUID, bytes([value]), False)
+            for value in (0x0b, 0x0a, 0x0a, 0x0a, 0x0b, 0x0b)
+        ])
+        self.assertFalse(self.hood.diagnostics()["lift_physical_motion_known"])
+
+    async def test_lift_buttons_reject_unavailable_reserved_busy_and_no_selection(self):
+        entry, _ = self._button_entry()
+        buttons = {command: button.BerbelLiftButton(entry, command) for command in const.LiftCommand}
+        self.assertTrue(all(not e.available for e in buttons.values()))
+        with self.assertRaisesRegex(FakeHAError, "not initialized"):
+            await buttons[const.LiftCommand.UP].async_press()
+        await self.start_session()
+        with self.assertRaisesRegex(FakeHAError, "No lift direction selected"):
+            await buttons[const.LiftCommand.STOP].async_press()
+        self.client.emit(const.TX_UUID, "80 81 08 00")
+        self.assertTrue(all(not e.available for e in buttons.values()))
+        for entity in buttons.values():
+            with self.assertRaisesRegex(FakeHAError, "selection unknown"):
+                await entity.async_press()
+        self.client.emit(const.TX_UUID, "00 81 08 00")
+        self.client.emit(const.CF_UUID, "b7 01 00")
+        self.assertTrue(all(not e.available for e in buttons.values()))
+        with self.assertRaisesRegex(FakeHAError, "unsupported"):
+            await buttons[const.LiftCommand.STOP].async_press()
+        self.client.emit(const.CF_UUID, "bf 01 00")
+        async with self.hood._command_lock:
+            for entity in buttons.values():
+                with self.assertRaisesRegex(FakeHAError, "busy"):
+                    await entity.async_press()
+        self.assertEqual(self.client.writes, [])
+
+    async def test_lift_button_unconfirmed_command_blocks_other_buttons_and_test_action(self):
+        session = await self.start_session()
+        entry, _ = self._button_entry()
+        buttons = {command: button.BerbelLiftButton(entry, command) for command in const.LiftCommand}
+        self.client.confirm_writes = False
+        with self.assertRaisesRegex(FakeHAError, "unconfirmed"):
+            await buttons[const.LiftCommand.DOWN].async_press()
+        await session
+        self.client = FakeClient(events=self.events)
+        await self.start_session()
+        self.assertTrue(all(not entity.available for entity in buttons.values()))
+        for entity in buttons.values():
+            with self.assertRaisesRegex(FakeHAError, "reload"):
+                await entity.async_press()
+        with self.assertRaisesRegex(FakeHAError, "reload"):
+            await self.hood.test_lift_command(const.LiftCommand.UP)
         self.assertEqual(self.client.writes, [])
 
     async def test_dim_button_press_default_and_no_optimistic_state(self):

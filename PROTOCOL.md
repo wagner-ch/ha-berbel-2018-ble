@@ -123,8 +123,8 @@ All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was phys
 | 07 | 7 | `AutResSt` (automatic/learning action) | Source, exact semantics unverified |
 | 08 | 8 | `-Effekt-` (effect/normal light toggle) | **Verified** |
 | 09 | 9 | `Kochfeld` (cooktop light toggle) | Owner acceptance of v0.3.0 |
-| 0a | 10 | `HaubeAuf` (lift up) | Source |
-| 0b | 11 | `Haube-Ab` (lift down) | Source |
+| 0a | 10 | `HaubeAuf` (lift up / clear up selection) | Owner verified v0.5.0b2 |
+| 0b | 11 | `Haube-Ab` (lift down / clear down selection) | Owner verified v0.5.0b2 |
 | 0c | 12 | `-R-G-B--` (RGB/fading) | Source |
 | 0d | 13 | `Deckenbeleuchtung` (ceiling/ambience toggle) | Owner acceptance of v0.3.0 |
 | 0e | 14 | `-Umluft-` OR `-Abluft-` (same action, likely mode toggle) | Source |
@@ -242,14 +242,18 @@ The first down selection persisted for approximately 46 seconds until manually c
 
 The admin-only `test_lift_command` action requires `supervised: true`, a ready session and CF lift support. It proposes up/down selection via the source-derived bytes; requesting an already-selected direction is a no-op. Stop clears the selected direction by sending that direction's byte once, expecting a fresh TX with selection 0. No selected direction or reserved value 3 cannot authorize a stop write. A matching TX establishes the latch only, **not** mechanical movement or stop. Busy actions are rejected, not queued; the operator must use the physical remote if HA cannot stop the lift. The existing command lock and session guard remain in force. Uncertain delivery blocks subsequent lift tests until the owner checks the hood and reloads the integration. No automatic movement, stop, retry or endpoint inference.
 
-This is an offline-tested candidate, not hardware acceptance of the BLE commands. Validate both direction bytes, same-direction stop, reversal and normal endpoint behavior under direct supervision before exposing routine controls.
+The owner tested v0.5.0b2 using the supervised HA action and reported successful commands in both directions, physical stop via the stop action, reversal, and continued motion (no change) when requesting the already-selected direction. In both directions the hood slowed approximately 5–10 cm before its calibrated endpoint and stopped autonomously. This establishes normal-operation BLE direction and direction-dependent stop on the tested hood, including normal endpoint behavior. The owner did not supply new TX traces or verify stop during lost connection; physical motion/position and endpoint indication remain unknown.
+
+### B05-C — v0.5.0b3 native buttons
+
+Add three HA buttons (Lift up, Lift down, Lift stop) after initialized CF advertises the lift. The buttons use the same validated selection/confirmation path as the b2 test action, with no autonomous movement or change in wire commands. Up/down remain available for a known selection, including the already-selected direction (no write); stop is available only when up or down is selected. Clearing an endpoint's retained selection is not evidence that the motor was moving. All buttons become unavailable on loss of readiness/capability, reserved selection or uncertain delivery until recovery. The existing diagnostics retain the selected direction and explicitly unknown physical motion. Do not expose a position, moving/stopped binary sensor or cover state. Busy actions are rejected and a lost link can prevent stop; keep the physical remote available. The b3 entity integration is pending owner acceptance.
 
 ## Open questions / verification work
 
 - Fan levels and off: owner accepted 00–04 in v0.2.0. After-run configurations beyond the tested hood and command 05 remain unverified. Do not assume 05 is a normal selectable speed or that a successful write alone stops the fan.
 - Full light actions: v0.3.0 exposes 09 and 0d using the independently decoded TX bits and shared confirmation lock. Owner reported v0.3.0 fully functional and stable; retain the individual hardware checklist for regression tests. No separate TX captures were supplied. CF bit 2 gates ceiling presence, CF bit 0 gates effect support; cooktop has no explicit presence flag. Confirm hardware names with owner.
 - Dimming: no confirmed brightness feedback or absolute brightness setter. Start/stop mapping is not enough to derive a reproducible percentage; remote direction/cycle and approximate timing are known; normal BLE start/stop and stable brightness after short pulses were owner-confirmed for all three lights. b4 normal operation and an approximately eight-second traversal were owner-accepted. The owner accepted the b5 estimated brightness slider in normal use; actual delivery timing, precise endpoint/direction behavior, failure and disconnect behavior remain uncertain. Never present estimates as measured brightness.
-- Lift: ordinary direction, both same-direction stops and reversals, calibrated travel limits and the persistent lower-endpoint selection have been owner-observed; see B05. BLE direction/stop commands, physical movement feedback, absolute position, endpoint state and safe behavior on disconnect remain unverified. Investigate via supervised evidence, not blind command probing.
+- Lift: ordinary direction, both same-direction stops and reversals, calibrated travel limits and the persistent lower-endpoint selection have been owner-observed; see B05. Normal BLE direction/stop, reversal, same-direction no-op and autonomous endpoint slowdown/stop were owner-confirmed in v0.5.0b2. Physical movement feedback, absolute position, endpoint state and safe behavior on disconnect remain unverified. Investigate via supervised evidence, not blind command probing.
 - Remote/app coexistence, service registration across repeated reboots, variations across models: check manually. Do not promise broad compatibility based on one hood.
 - No raw command service for routine users. If a standalone diagnostic test is needed, request the owner's approval for specific bytes and explain physical effects first.
 

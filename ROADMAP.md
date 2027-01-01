@@ -9,7 +9,7 @@ Current baseline: **v0.4.0 published stable, owner accepted the v0.4.0b5 impleme
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
 | B04 | v0.4.0 | Done; owner accepted v0.4.0b5; v0.4.0 published | Three dimmable lights |
-| B05 | v0.5.0 | B05-A passive evidence collected; B05-B supervised beta pending hardware verification | Lift |
+| B05 | v0.5.0 | B05-A/B owner-verified; B05-C native lift buttons pending acceptance | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
 
@@ -187,11 +187,13 @@ Complete for direction-selection semantics on the owner's hood. The physical rem
 
 Expose only the admin test action `berbel_2018_ble.test_lift_command` with explicit `supervised: true`. Use the source-derived up/down bytes (0a/0b) and the existing shared lock and current-session notification confirmation. Up/down requests already selected are no-ops; stop sends the currently selected direction's byte to clear its latch. Reject no selection for stop, reserved selection, missing CF lift capability, unready session and busy state. A failed or unconfirmed write is never retried; block further lift tests until the owner checks the hood and reloads. No commands on startup, disconnect, reconnect or unload.
 
-**Acceptance:** Follow README's supervised checklist. Record physical response, matching TX selection, same-direction stop (both ways), reversals, and normal endpoint behavior. Keep the movement area clear and physical remote available. Do not deliberately disconnect or obstruct the lift. Do not proceed if stop fails or the motor behaves unexpectedly. Existing fan/light/dimming operations must remain functional. BLE physical acceptance is pending; 109 offline tests pass.
+**Acceptance:** Follow README's supervised checklist. Record physical response, matching TX selection, same-direction stop (both ways), reversals, and normal endpoint behavior. Keep the movement area clear and physical remote available. Do not deliberately disconnect or obstruct the lift. Do not proceed if stop fails or the motor behaves unexpectedly. Existing fan/light/dimming operations must remain functional. Owner accepted normal BLE operation in v0.5.0b2: both directions, physical stop, reversal, repeated same-direction request without change, slowing approximately 5–10 cm before either calibrated endpoint, and autonomous stop at both endpoints. No new TX traces or lost-link tests were supplied; the 109 offline tests passed. B05-B is complete for the tested hood.
 
-### B05-C — Routine controls (pending B05-B acceptance)
+### B05-C — Native buttons (v0.5.0b3)
 
-After the owner verifies both directions and cancellation, prefer clear Lift up / Lift down / Stop controls and optionally a read-only selected-direction diagnostic. Do not represent the latch as a moving/stopped signal or absolute position. As no reliable open/closed position or true motion feedback exists, do not introduce a cover slider or fictitious cover state. Any future routine controls require explicit review of endpoint/restart semantics and safe stop behavior. No autonomous timed movements or retry after uncertainty. Owner acceptance and review required before stable release.
+Add Lift up / Lift down / Lift stop buttons to the existing device, created once when initialized CF reports lift support. Reuse the hardware-accepted b2 command path, preserving the supervised test action, direction latch, no-op for repeated direction, shared lock, same-session TX confirmation and uncertainty block. Stop is available only when a direction is selected; all controls are unavailable for missing capability, disconnected/unready or reserved selection, or uncertain commands. A busy request is rejected; the normal physical remote remains the fallback. No new position estimate, cover state, movement sensor, autonomous timed travel, retry or automatic stop. Existing diagnostics show the selected direction rather than physical movement.
+
+**Acceptance:** Install v0.5.0b3 and test the three buttons in view of the hood. Verify both directions, stop in either direction, reversal, repeat requests, normal ends of travel, and remote-driven selection/stop availability; check existing lights and fan still work. Do not deliberately disconnect or obstruct the moving hood; verify idle reload sends no movement. Confirm the additional entity controls before promotion to stable v0.5.0. Unknown endpoint feedback and disconnect-stop behavior remain documented limits.
 
 ## B06 — Additional features
 

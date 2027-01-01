@@ -75,7 +75,7 @@ The HA domain is now `berbel_2018_ble`: it must match the installed directory, a
 - Connection retries with backoff, notification-confirmed state and unload cleanup.
 - No state change on startup. If turning the light on/off is unnecessary, no command is sent. If a command fails or is unconfirmed, it is **not repeated**; the integration reconnects and reads actual state via fresh notifications.
 
-v0.4.0 adds estimated brightness sliders and relative Dim buttons to the on/off lights of v0.3.0. Stable v0.4.0 has no lift controls; v0.5.0b2 provides a supervised validation action only (see below). The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood and reported successful HACS installation for the v0.2.1 packaging work. The owner subsequently reported v0.3.0 fully functional and stable on the tested hood, including the three-light integration. Individual TX captures were not supplied. Normal BLE dimming pulses and physical stop were owner-confirmed on this hood, including an approximately eight-second full sweep. The owner accepted the estimated brightness sliders in v0.4.0b5; no separate trace of each slider test was supplied. Disconnect-stop behavior remains unverified and the owner acknowledged this limitation. See ROADMAP.md B04 for evidence and acceptance. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
+v0.4.0 adds estimated brightness sliders and relative Dim buttons to the on/off lights of v0.3.0. Stable v0.4.0 has no lift controls; v0.5.0b3 adds three lift buttons following the owner-confirmed v0.5.0b2 supervised validation (see below). The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood and reported successful HACS installation for the v0.2.1 packaging work. The owner subsequently reported v0.3.0 fully functional and stable on the tested hood, including the three-light integration. Individual TX captures were not supplied. Normal BLE dimming pulses and physical stop were owner-confirmed on this hood, including an approximately eight-second full sweep. The owner accepted the estimated brightness sliders in v0.4.0b5; no separate trace of each slider test was supplied. Disconnect-stop behavior remains unverified and the owner acknowledged this limitation. See ROADMAP.md B04 for evidence and acceptance. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
 
 ## Light control (B03)
 
@@ -132,11 +132,23 @@ Allowed lights: `cooktop`, `effect`, `ceiling`. Duration: **1, 2, 3, 4, 5, 6, 7 
 
 **Dimming limitation:** on an unfamiliar hood, start with the one-second buttons and gradually verify longer durations. Keep the physical remote nearby; avoid unattended dimming and never deliberately interrupt Bluetooth during a pulse. A same-light HA off request interrupts the pulse, attempts the paired stop, then issues the ordinary confirmed off if still connected. A lost BLE link may prevent the stop entirely. A busy dimming request is rejected rather than queued, and no automatic retries occur. If dimming continues unexpectedly, use the remote to stop/switch off the light, then reload after checking the lamp. The diagnostics `last_dimming_pulse` records submitted start/stop writes, not physical stop confirmation. The original `test_dimming_pulse` action still accepts 0.5, 1 and 2 seconds.
 
-## Supervised lift test (v0.5.0b2 beta only)
+## Lift control (v0.5.0b3 beta)
 
-This beta does not add lift entities or a cover slider. The passive remote log demonstrates that TX reports the **selected lift direction**, not whether the motor is moving. In particular, the down selection can remain set after the hood stops at its lower limit. Position and endpoint status are unknown.
+The hood device exposes three additional buttons when its initialized configuration reports lift support: **Lift up**, **Lift down** and **Lift stop**. These use the same BLE command path as the v0.5.0b2 supervised test action, which the owner successfully tested in both directions. The hood slows automatically approximately 5–10 cm before its calibrated upper or lower endpoint and stops autonomously. Repeated same-direction HA requests are no-ops; opposite-direction requests reverse travel. Stop clears the currently selected direction. There is no software travel timer.
 
-With debug logging enabled, use **Developer tools → Actions**:
+On a fully equipped hood, the three new buttons bring the total to ten entities (fan, three lights, three Dim buttons, three Lift buttons). **There is no cover slider or motor-motion/position sensor.** TX reports the selected direction, not actual motion; the down selection can remain set after the hood has reached its limit. Stop is available when a known direction is selected and can clear the latch even at an endpoint. Without a selected direction, reserved state, missing capability, disconnected/uninitialized session or uncertain delivery, there is no safe guessed stop command.
+
+Keep the hood in view, travel area clear and physical remote at hand. **Do not automate lift movements or rely on HA as an emergency stop.** A busy request is rejected instead of queued, and a lost link can prevent stop. If a command fails or the hood behaves unexpectedly, use the physical remote as needed, check the hood and reload before testing again. No automatic movement, stop or resend is issued at startup, reconnect or unload.
+
+### Beta acceptance checklist
+
+1. Install the beta and restart Home Assistant. The three Lift buttons should appear on a hood with lift support, without changing its existing entities.
+2. Start from the top with neither direction selected. Press Lift down and then Lift stop during travel; verify physical stop. Repeat for upward travel.
+3. Verify opposite-direction reversal and no change on repeated same-direction requests. Verify normal endpoint slowdown/stop and selection clearing at the endpoint.
+4. Check that the physical remote updates the selection and Stop availability when TX changes. Test reload while the hood is stationary: no movement should start. Check the existing lights and fan.
+5. Supply observations and debug logs if anything differs. Never deliberately disconnect while the lift is moving or obstruct it.
+
+The original admin-only test action remains available for supervised diagnostics in **Developer tools → Actions**:
 
 ```yaml
 action: berbel_2018_ble.test_lift_command
@@ -145,16 +157,7 @@ data:
   supervised: true
 ```
 
-Allowed commands: `up`, `down`, `stop`. The action is admin-only and requires a ready connection and lift capability. Up/down select that direction; a repeated request for the already-selected direction is a no-op. Stop sends the currently selected direction's toggle once and waits for the selection to clear. If no direction is selected or the state is unknown, it cannot send a valid stop command. TX confirmation is not proof of motion or physical stop.
-
-**Owner hardware checklist:** Keep the hood in view, travel area clear and physical remote at hand. Do not use automations or deliberately interrupt Bluetooth.
-1. Start with the hood at the top and neither lift direction selected (use the physical remote to clear any selection).
-2. Request down; verify physical descent and wait for confirmation. While descending, request stop; verify physical stop and record TX.
-3. Request up; verify ascent, then stop during ascent. Only proceed if both stops worked.
-4. Verify reversal in each direction during travel using separate up/down requests after the previous action completes. Then verify normal endpoint behavior under supervision, including clearing a latched selection at the lower endpoint.
-5. Check fan and all lights still work, and supply debug logs and physical observations.
-
-Busy requests are rejected rather than queued. If the hood does not react as expected, a stop fails, or HA disconnects, use the physical remote immediately as needed. Do not repeat uncertain commands. Check the hood before reloading; uncertain delivery blocks further lift tests until reload. No automatic movements, stops or retries are issued.
+Allowed commands: `up`, `down`, `stop`. The action and buttons share all command checks and recovery behavior. Matching TX confirms direction selection only, not physical movement or stop.
 
 ## Fan control and regression testing
 

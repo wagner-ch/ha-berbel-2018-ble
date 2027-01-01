@@ -80,6 +80,15 @@
       },
       "dim_ceiling": {
         "name": "Dim ceiling light"
+      },
+      "lift_up": {
+        "name": "Lift up"
+      },
+      "lift_down": {
+        "name": "Lift down"
+      },
+      "lift_stop": {
+        "name": "Lift stop"
       }
     }
   },

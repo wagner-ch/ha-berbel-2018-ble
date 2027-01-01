@@ -404,8 +404,22 @@ class BerbelConnection:
     def supports_lift(self) -> bool:
         return bool(self.config is not None and self.config.get("lift") is True)
 
+    def lift_button_available(self, command: LiftCommand) -> bool:
+        """A usable selection, not a physical motor or endpoint determination."""
+        if (
+            not self.available or not self.supports_lift()
+            or self._lift_test_blocked or self.state is None
+            or self.state.lift_selection == LiftSelection.RESERVED
+        ):
+            return False
+        return command is not LiftCommand.STOP or self.state.lift_selection != LiftSelection.NONE
+
     async def test_lift_command(self, command: LiftCommand) -> None:
-        """Supervised selection test; TX confirms only the requested direction latch."""
+        """Keep the original supervised test action on the same command path."""
+        await self.set_lift_selection(command)
+
+    async def set_lift_selection(self, command: LiftCommand) -> None:
+        """TX confirms only the requested direction latch, not physical motion."""
         if not isinstance(command, LiftCommand):
             raise HomeAssistantError("Invalid Berbel lift command")
         if self._lift_test_blocked:
@@ -413,7 +427,7 @@ class BerbelConnection:
                 "Previous lift command uncertain; use the physical remote, check the hood and reload Berbel"
             )
 
-        # A motor test must not start later, unexpectedly, behind a dimming
+        # A motor command must not start later, unexpectedly, behind a dimming
         # operation or another command. The physical remote remains the stop
         # mechanism if HA is busy or unavailable.
         if (
@@ -421,7 +435,7 @@ class BerbelConnection:
             or (self._pulse_task is not None and not self._pulse_task.done())
             or (self._dimming_task is not None and not self._dimming_task.done())
         ):
-            raise HomeAssistantError("Berbel is busy; lift test not queued; use the physical remote")
+            raise HomeAssistantError("Berbel is busy; lift command not queued; use the physical remote")
 
         attempted = False
 

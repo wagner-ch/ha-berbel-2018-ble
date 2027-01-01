@@ -1,13 +1,13 @@
 # Incremental development roadmap
 
-Current baseline: **v0.2.0, hardware acceptance confirmed by owner** (initialization, effect light and ordinary fan control). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
+Current baseline: **v0.2.1, owner reports successful HACS installation** (v0.2.0 fan and effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
 
 | Task | Target | Status | Outcome |
 |---|---|---|---|
 | B01 | v0.1.0 | Done | Native GATT handshake; effect light |
 | B02 | v0.2.0 | Done; owner reports all tests succeeded | Fan on/off and ordinary speed control |
-| B02-P | v0.2.1 | Packaging candidate; HACS acceptance pending | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
-| B03 | v0.3.0 | Planned | Cooktop and ceiling lights |
+| B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
+| B03 | v0.3.0 | Candidate; hardware acceptance pending | Cooktop and ceiling lights |
 | B04 | v0.4.0 | Blocked on protocol evidence | Three dimmable lights |
 | B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
@@ -66,7 +66,7 @@ If any action fails, stop and capture diagnostics; do not send escalating guesse
 
 Proposed branch: `feature/repository-installation`. Target release: v0.2.1.
 
-### B02-P-A — Package preparation (candidate)
+### B02-P-A — Package preparation (done)
 
 1. Move the package to `custom_components/berbel_2018_ble/` using Git moves; update test paths, agent docs and README. Keep domain `berbel_2018_ble`. One integration per repo; all runtime files including translations go in this folder.
 2. Check current HACS integration requirements at https://www.hacs.xyz/docs/publish/integration/ and https://www.hacs.xyz/docs/publish/start/. Add root `hacs.json`, required manifest documentation/issue tracker URLs and owner-approved codeowners. Keep the MAC default blank and use only original/authorized brand assets if needed. Avoid inventing minimum HA version or requirements.
@@ -88,17 +88,21 @@ Proposed branch: `feature/repository-installation`. Target release: v0.2.1.
 
 **Candidate result:** The v0.2.1 packaging branch uses normal HACS repository-tree downloads (no ZIP-release flag); the CI workflow builds a separate versioned ZIP for manual installation. HACS registration normally uses the default branch; it must contain the new layout before the README installation button can be tested there. A versioned GitHub release may be published only after owner approval. The existing v0.1.0 prerelease is obsolete for HACS. No minimum HA version is asserted without evidence. The repository has an original generic icon, not vendor branding. Default-catalogue submission is outside this task.
 
-**B02-P-B — Owner installation acceptance:** First inspect the branch and CI ZIP; when the owner approves merging, test adding the custom repository, downloading the packaged version, restarting and configuring (fresh installation) or retaining the existing entry (upgrade). Confirm unique IDs and fan/effect behavior remain unchanged. Mark B02-P done only after this check.
+**B02-P-B — Owner installation acceptance (done):** The owner reports installation worked and requested B03. Original regression checklist: first inspect the branch and CI ZIP; when the owner approves merging, test adding the custom repository, downloading the packaged version, restarting and configuring (fresh installation) or retaining the existing entry (upgrade). Confirm unique IDs and fan/effect behavior remain unchanged. Mark B02-P done only after this check.
 
 **Historical prompt after B02-B acceptance:**
 
 > Implement only B02-P-A from ROADMAP.md on a new packaging branch. Preserve existing behavior and IDs. Prepare HACS-compatible layout, metadata, GitHub Actions tests/ZIP validation and README buttons. Run tests and validate packaging. Publish a candidate branch/draft PR only when authorized; stop before release, merge, deploy or B03.
 
-## B03 — Other lights
+## B03 — Other lights (0.3.0 candidate)
 
 Add cooktop (`09`, TX bit 3) and ceiling/ambience (`0d`, TX bit 19). The user's three lights are cooktop, normal/effect and ceiling/ambience; confirm labels and actual fixture behavior. Use existing common toggle helper and per-light confirmed state, not independent BLE clients or duplicated lock. Keep stable effect unique ID. Use known CF capability bits to avoid claiming optional light functionality when unsupported; ask about device-specific flags if inconsistent. Cooktop has no explicit existence bit in supplied CF. Expose on/off only initially.
 
-**Acceptance:** one write at most per affected light; redundant on/off no-op; each independent TX bit changes; no state corruption across entities; failures safe and no repeats; owner verifies physical toggles separately from HA and the remote. Do not expose brightness yet.
+**Candidate branch:** `release/0.3.0`. Generic on/off entity uses the existing command confirmation helper and lock. Cooktop is always registered (no CF presence flag); existing effect remains registered with its unchanged ID and is available when supported. Ceiling is added once when a ready session reports its CF capability. Unsupported commands are rejected before writes; capability changes during queued actions are checked under the shared lock. Neither dimming nor lift is added.
+
+**Owner acceptance before release:** install the candidate and restart HA without removing the config entry. Check all three lights appear as appropriate, and their physical labels match the entities. Toggle each separately on/off; confirm independent TX state, no effects on other lights or fan, redundant requests cause no write, physical remote changes update HA, and reload/reconnect causes no unsolicited action. Record observations or redacted diagnostics before marking 09/0d verified. If behavior or a capability is inconsistent, stop and investigate with the owner rather than guessing.
+
+**Additional release preparation:** owner requested a permissive open-source license and repository topics; use MIT with notices and preserve it in the runtime package. The provenance review is documented in THIRD_PARTY_NOTICES.md. No proprietary app code, vendor artwork, other integration code or dependencies are redistributed. Do not rewrite prior history or release tags without explicit approval.
 
 ## B04 — Dimming (evidence first)
 

@@ -159,6 +159,7 @@ class FakeClient:
         self.emit_initial = emit_initial
         self.confirm_writes = True
         self.tx = bytearray.fromhex("0b 80 08 00")
+        self.initial_cf = "bf 01 00"
 
     def get_service(self, uuid):
         return self if uuid == const.SERVICE_UUID else None
@@ -180,7 +181,7 @@ class FakeClient:
         self.notifications[uuid] = callback
         self.events.append("subscribe:" + uuid)
         if self.emit_initial:
-            self.emit(uuid, "0b 80 08 00" if uuid == const.TX_UUID else "bf 01 00")
+            self.emit(uuid, "0b 80 08 00" if uuid == const.TX_UUID else self.initial_cf)
 
     def emit(self, uuid, hex_data):
         raw = bytearray.fromhex(hex_data)
@@ -196,9 +197,11 @@ class FakeClient:
     async def write_gatt_char(self, uuid, data, response):
         self.writes.append((uuid, data, response))
         if self.confirm_writes:
-            if data == const.EFFECT_TOGGLE:
+            # Model the wire values independently of implementation constants.
+            if data in (b"\x08", b"\x09", b"\x0d"):
+                byte, mask = {b"\x08": (1, 2), b"\x09": (0, 8), b"\x0d": (2, 8)}[data]
                 tx = self.tx[:]
-                tx[1] ^= 2
+                tx[byte] ^= mask
                 self.emit(const.TX_UUID, tx.hex())
             elif data in const.FAN_COMMANDS:
                 self.set_level(const.FAN_COMMANDS.index(data))
@@ -474,6 +477,272 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.client.set_level(1)
         self.assertEqual(entity.updates, before)
         self.assertEqual(entity.percentage, 25)
+
+    async def setup_lights(self):
+        entities = []
+        cleanup = []
+        entry = types.SimpleNamespace(runtime_data=self.hood, async_on_unload=cleanup.append)
+        await light.async_setup_entry(None, entry, entities.extend)
+        for callback in cleanup:
+            self.addCleanup(callback)
+        return entities, cleanup
+
+    async def test_light_entities_discovered_from_ready_cf_once(self):
+        entities, _ = await self.setup_lights()
+        self.assertEqual([e._attr_name for e in entities], ["Effect light", "Cooktop light"])
+        self.assertTrue(all(not e.available and e.is_on is None for e in entities))
+        await self.start_session()
+        self.assertEqual([e._attr_name for e in entities],
+                         ["Effect light", "Cooktop light", "Ceiling light"])
+        self.assertEqual([e._attr_unique_id for e in entities], [
+            f"{TEST_ADDRESS}_effect_light", f"{TEST_ADDRESS}_cooktop_light",
+            f"{TEST_ADDRESS}_ceiling_light",
+        ])
+        for entity in entities:
+            self.assertEqual(entity._attr_device_info, fan.BerbelFan(self.hood)._attr_device_info)
+            self.assertEqual(entity._attr_supported_color_modes, {ColorMode.ONOFF})
+            self.assertFalse(entity._attr_should_poll)
+            await entity.async_added_to_hass()
+            self.assertTrue(entity.available)
+        self.assertEqual([e.is_on for e in entities], [False, True, True])
+        self.client.emit(const.CF_UUID, "bf 01 00")
+        self.assertEqual(len(entities), 3)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_light_setup_already_initialized(self):
+        await self.start_session()
+        entities, _ = await self.setup_lights()
+        self.assertEqual(len(entities), 3)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_ceiling_capability_delays_entity_and_guards_commands(self):
+        self.client.initial_cf = "01 00 00"  # effect, no ceiling or dimmer
+        await self.start_session()
+        entities, _ = await self.setup_lights()
+        self.assertEqual(len(entities), 2)
+        self.assertTrue(entities[1].available)  # dimmer absence is not cooktop absence
+        ceiling = light.BerbelCeilingLight(self.hood)
+        self.assertFalse(ceiling.available)
+        self.assertIsNone(ceiling.is_on)
+        with self.assertRaisesRegex(FakeHAError, "unsupported"):
+            await ceiling.async_turn_off()
+        self.assertEqual(self.client.writes, [])
+        # Later CF reports capability; the entity appears once, not on every TX.
+        self.client.emit(const.CF_UUID, "05 00 00")
+        self.assertEqual(len(entities), 3)
+        self.assertTrue(entities[2].is_on)
+        self.client.emit(const.CF_UUID, "01 00 00")
+        self.assertFalse(entities[2].available)
+        self.assertIsNone(entities[2].is_on)
+        with self.assertRaisesRegex(FakeHAError, "unsupported"):
+            await entities[2].async_turn_off()
+        self.client.emit(const.CF_UUID, "05 00 00")
+        self.assertEqual(len(entities), 3)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_discovery_listener_removed_on_unload_before_ceiling_found(self):
+        self.client.initial_cf = "01 00 00"
+        await self.start_session()
+        entities, cleanup = await self.setup_lights()
+        self.assertEqual(len(entities), 2)
+        for callback in cleanup:
+            callback()
+        self.client.emit(const.CF_UUID, "05 00 00")
+        self.assertEqual(len(entities), 2)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_effect_missing_capability_preserves_identity_without_writes(self):
+        self.client.initial_cf = "04 00 00"
+        await self.start_session()
+        entities, _ = await self.setup_lights()
+        effect = entities[0]
+        self.assertEqual(effect._attr_unique_id, f"{TEST_ADDRESS}_effect_light")
+        self.assertFalse(effect.available)
+        self.assertIsNone(effect.is_on)
+        with self.assertRaisesRegex(FakeHAError, "unsupported"):
+            await effect.async_turn_on()
+        self.assertEqual(self.client.writes, [])
+
+    async def test_new_lights_exact_bytes_independence_idempotence_and_remote(self):
+        await self.start_session()
+        entities, _ = await self.setup_lights()
+        effect, cooktop, ceiling = entities
+        for e in entities:
+            await e.async_added_to_hass()
+        await cooktop.async_turn_off()
+        self.assertEqual([e.is_on for e in entities], [False, False, True])
+        await cooktop.async_turn_off()
+        await ceiling.async_turn_off()
+        self.assertEqual([e.is_on for e in entities], [False, False, False])
+        await ceiling.async_turn_off()
+        await cooktop.async_turn_on()
+        await ceiling.async_turn_on()
+        await effect.async_turn_on()
+        self.assertEqual([e.is_on for e in entities], [True, True, True])
+        self.assertEqual(self.hood.state.fan_level, 3)
+        self.assertEqual(self.client.writes, [
+            (const.RX_UUID, b"\x09", False), (const.RX_UUID, b"\x0d", False),
+            (const.RX_UUID, b"\x09", False), (const.RX_UUID, b"\x0d", False),
+            (const.RX_UUID, b"\x08", False),
+        ])
+        before = len(self.client.writes)
+        before_updates = cooktop.updates
+        self.client.emit(const.TX_UUID, "03 82 00 00")
+        self.assertEqual([e.is_on for e in entities], [True, False, False])
+        self.assertGreater(cooktop.updates, before_updates)
+        cooktop.remove_listener()
+        after_updates = cooktop.updates
+        self.client.emit(const.TX_UUID, "0b 82 00 00")
+        self.assertTrue(cooktop.is_on)
+        self.assertEqual(cooktop.updates, after_updates)
+        self.assertEqual(len(self.client.writes), before)
+
+    async def test_new_light_rejected_before_initialization_and_bad_requests(self):
+        for channel in (const.LightChannel.COOKTOP, const.LightChannel.CEILING):
+            with self.assertRaises(FakeHAError):
+                await self.hood.set_light(channel, True)
+        await self.start_session()
+        for channel, target in (("bad", True), ("cooktop", True),
+                                (const.LightChannel.COOKTOP, 1)):
+            with self.assertRaisesRegex(FakeHAError, "Invalid"):
+                await self.hood.set_light(channel, target)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_light_waits_for_matching_tx_without_optimistic_state(self):
+        await self.start_session()
+        cooktop = light.BerbelCooktopLight(self.hood)
+        wrote = asyncio.Event()
+        async def write(uuid, data, response):
+            self.client.writes.append((uuid, data, response))
+            wrote.set()
+        self.client.write_gatt_char = write
+        command = asyncio.create_task(cooktop.async_turn_off())
+        await wrote.wait()
+        self.assertTrue(cooktop.is_on)
+        self.client.emit(const.TX_UUID, "0b 82 00 00")  # other lights only
+        await checkpoint()
+        self.assertFalse(command.done())
+        self.assertTrue(cooktop.is_on)
+        self.client.emit(const.TX_UUID, "03 82 00 00")
+        await command
+        self.assertFalse(cooktop.is_on)
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x09", False)])
+
+    async def test_light_unrelated_malformed_stale_tx_does_not_confirm_or_resend(self):
+        session = await self.start_session()
+        stale = FakeClient()
+        async def write(uuid, data, response):
+            self.client.writes.append((uuid, data, response))
+            self.client.emit(const.CF_UUID, "bf 01 00")
+            self.client.emit(const.TX_UUID, "00")
+            self.client.emit(const.TX_UUID, "03 82 08 00")  # ceiling not changed
+            self.hood._notification(stale, "TX", bytearray.fromhex("03 82 00 00"))
+        self.client.write_gatt_char = write
+        with self.assertRaisesRegex(FakeHAError, "not confirmed"):
+            await self.hood.set_light(const.LightChannel.CEILING, False)
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0d", False)])
+        self.assertFalse(self.hood.available)
+        await session
+        self.assertIn("unregister", self.events)
+
+    async def test_all_lights_and_fan_share_lock_and_check_latest_state(self):
+        await self.start_session()
+        first_write = asyncio.Event()
+        release = asyncio.Event()
+        original_write = self.client.write_gatt_char
+        async def write(uuid, data, response):
+            if data == b"\x09":
+                first_write.set()
+                await release.wait()
+            await original_write(uuid, data, response)
+        self.client.write_gatt_char = write
+        one = asyncio.create_task(self.hood.set_light(const.LightChannel.COOKTOP, False))
+        await first_write.wait()
+        tasks = [asyncio.create_task(action) for action in (
+            self.hood.set_light(const.LightChannel.CEILING, False),
+            self.hood.set_effect(True),
+            self.hood.set_fan_level(1),
+            self.hood.set_light(const.LightChannel.COOKTOP, False),
+        )]
+        await checkpoint()
+        self.assertEqual(self.client.writes, [])
+        release.set()
+        await asyncio.gather(one, *tasks)
+        self.assertEqual([x[1] for x in self.client.writes],
+                         [b"\x09", b"\x0d", b"\x08", b"\x01"])
+        self.assertEqual(self.hood.state.fan_level, 1)
+        self.assertTrue(self.hood.state.effect)
+        self.assertFalse(self.hood.state.ceiling)
+        self.assertFalse(self.hood.state.cooktop)
+
+    async def test_queued_ceiling_rechecks_capability_under_lock(self):
+        await self.start_session()
+        async with self.hood._command_lock:
+            command = asyncio.create_task(self.hood.set_light(const.LightChannel.CEILING, False))
+            await checkpoint()
+            self.client.emit(const.CF_UUID, "01 00 00")
+        with self.assertRaisesRegex(FakeHAError, "unsupported"):
+            await command
+        self.assertTrue(self.hood.available)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_queued_light_cannot_cross_session(self):
+        await self.start_session()
+        async with self.hood._command_lock:
+            command = asyncio.create_task(self.hood.set_light(const.LightChannel.COOKTOP, False))
+            await checkpoint()
+            old_client, old_session = self.hood.client, self.hood._session_end
+            replacement = FakeClient()
+            replacement.is_connected = True
+            self.hood.client = replacement
+            self.hood._session_end = asyncio.Event()
+        try:
+            with self.assertRaisesRegex(FakeHAError, "session ended"):
+                await command
+            self.assertEqual(replacement.writes, [])
+            self.assertEqual(old_client.writes, [])
+        finally:
+            self.hood.client, self.hood._session_end = old_client, old_session
+
+    async def test_new_lights_available_with_unknown_fan_level(self):
+        await self.start_session()
+        entities, _ = await self.setup_lights()
+        self.client.set_level(7)
+        self.assertFalse(fan.BerbelFan(self.hood).available)
+        self.assertTrue(all(e.available for e in entities))
+        await entities[1].async_turn_off()
+        self.assertFalse(entities[1].is_on)
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x09", False)])
+
+    async def test_light_cancellation_never_retries(self):
+        session = await self.start_session()
+        started = asyncio.Event()
+        async def write(uuid, data, response):
+            self.client.writes.append((uuid, data, response))
+            started.set()
+            await asyncio.Event().wait()
+        self.client.write_gatt_char = write
+        command = asyncio.create_task(self.hood.set_light(const.LightChannel.COOKTOP, False))
+        await started.wait()
+        command.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await command
+        self.assertFalse(self.hood.available)
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x09", False)])
+        await session
+
+    async def test_light_disconnect_during_write_never_retries(self):
+        session = await self.start_session()
+        async def write(uuid, data, response):
+            self.client.writes.append((uuid, data, response))
+            self.client.is_connected = False
+            self.hood._disconnected(self.client)
+        self.client.write_gatt_char = write
+        with self.assertRaisesRegex(FakeHAError, "not confirmed"):
+            await self.hood.set_light(const.LightChannel.CEILING, False)
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0d", False)])
+        self.assertFalse(self.hood.available)
+        await session
 
     async def test_local_adapter_selection(self):
         def candidate(path, rssi):

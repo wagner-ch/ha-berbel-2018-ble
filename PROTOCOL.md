@@ -157,7 +157,7 @@ No mapping for 1d or 24 in the provided delegate. Unrecognised app strings fall 
 ## Open questions / verification work
 
 - Fan levels and off: owner accepted 00–04 in v0.2.0. After-run configurations beyond the tested hood and command 05 remain unverified. Do not assume 05 is a normal selectable speed or that a successful write alone stops the fan.
-- Full light actions: observe 09, 0d and TX bits for on/off and independent remote changes. Confirm hardware names with owner.
+- Full light actions: v0.3.0 candidate exposes 09 and 0d using the independently decoded TX bits and shared confirmation lock. Their physical behavior remains Source until owner tests individual on/off and remote changes. CF bit 2 gates ceiling presence, CF bit 0 gates effect support; cooktop has no explicit presence flag. Confirm hardware names with owner.
 - Dimming: no confirmed brightness feedback or absolute brightness setter. Start/stop mapping is not enough to derive a reproducible percentage; direction, cycle, end points, timing, disconnect behavior and any additional notifications need observation. Never expose a fabricated brightness slider.
 - Lift: only directional commands and two movement flags are known. No confirmed stop command, absolute position, limit state or safe behavior on disconnect; investigate via supervised evidence, not blind command probing. Do not model as a position-capable cover until semantics are known.
 - Remote/app coexistence, service registration across repeated reboots, variations across models: check manually. Do not promise broad compatibility based on one hood.

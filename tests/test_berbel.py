@@ -101,9 +101,10 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         calls = []
         pulse = AsyncMock()
         dim = AsyncMock()
+        lift = AsyncMock()
         runtime = types.SimpleNamespace(
             start_dimming_capture=lambda entry: calls.append(entry),
-            test_dimming_pulse=pulse, dim_light=dim,
+            test_dimming_pulse=pulse, dim_light=dim, test_lift_command=lift,
         )
         entry = types.SimpleNamespace(state=services.ConfigEntryState.LOADED, runtime_data=runtime)
         entries = [entry]
@@ -117,10 +118,11 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(services, "async_register_admin_service", register):
             services.async_setup_services(hass)
-        self.assertEqual(set(registered), {"capture_dimming_diagnostics", "test_dimming_pulse", "dim_light"})
+        self.assertEqual(set(registered), {"capture_dimming_diagnostics", "test_dimming_pulse", "dim_light", "test_lift_command"})
         diag = registered["capture_dimming_diagnostics"]
         test = registered["test_dimming_pulse"]
         relative = registered["dim_light"]
+        lift_action = registered["test_lift_command"]
         self.assertEqual(relative["domain"], const.DOMAIN)
         self.assertEqual(relative["schema"]["seconds"], tuple(range(1, 9)))
         self.assertIs(diag["host"], hass)
@@ -141,13 +143,24 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         pulse.assert_awaited_once_with(entry, const.LightChannel.COOKTOP, 0.5)
         await relative["handler"](types.SimpleNamespace(data={"light": "ceiling", "seconds": 8}))
         dim.assert_awaited_once_with(entry, const.LightChannel.CEILING, 8)
+        self.assertEqual(lift_action["domain"], const.DOMAIN)
+        self.assertEqual(lift_action["schema"]["command"], ("up", "down", "stop"))
+        for approved in (False, None):
+            with self.assertRaisesRegex(FakeHAError, "Confirm"):
+                await lift_action["handler"](types.SimpleNamespace(data={"command": "down", "supervised": approved}))
+        lift.assert_not_awaited()
+        await lift_action["handler"](types.SimpleNamespace(data={"command": "down", "supervised": True}))
+        lift.assert_awaited_once_with(const.LiftCommand.DOWN)
         for invalid in ([], [types.SimpleNamespace(state="not_loaded")], [entry, entry]):
             entries[:] = invalid
             with self.assertRaisesRegex(FakeHAError, "must be loaded"):
                 await diag["handler"](None)
             with self.assertRaisesRegex(FakeHAError, "must be loaded"):
                 await relative["handler"](types.SimpleNamespace(data={"light": "cooktop", "seconds": 1}))
+            with self.assertRaisesRegex(FakeHAError, "must be loaded"):
+                await lift_action["handler"](types.SimpleNamespace(data={"command": "up", "supervised": True}))
         self.assertEqual(calls, [entry])
+        lift.assert_awaited_once_with(const.LiftCommand.DOWN)
 
 
 class ProtocolTests(unittest.TestCase):
@@ -188,6 +201,19 @@ class ProtocolTests(unittest.TestCase):
                 state = protocol.decode_tx((1 << bit).to_bytes(3, "little"))
                 self.assertTrue(getattr(state, field))
         self.assertIsNone(protocol.decode_tx(b"\x07\0\0").fan_level)
+
+    def test_lift_selection_from_owner_frames_and_reserved_value(self):
+        for frame, expected, up, down in (
+            ("00 80 08 00", const.LiftSelection.NONE, False, False),
+            ("80 80 08 00", const.LiftSelection.UP, True, False),
+            ("00 81 08 00", const.LiftSelection.DOWN, False, True),
+            ("80 81 08 00", const.LiftSelection.RESERVED, False, False),
+        ):
+            state = protocol.decode_tx(bytes.fromhex(frame))
+            self.assertEqual(state.lift_selection, expected)
+            self.assertEqual((state.lift_up, state.lift_down), (up, down))
+            self.assertTrue(state.ceiling)
+            self.assertEqual(state.fan_level, 0)
 
     def test_configuration(self):
         cf = protocol.decode_cf(bytes.fromhex("bf 01 00"))
@@ -331,6 +357,16 @@ class FakeClient:
                 tx = self.tx[:]
                 tx[byte] ^= mask
                 self.emit(const.TX_UUID, tx.hex())
+            elif data in (b"\x0a", b"\x0b"):
+                # Model the owner's remote selection behavior, not physical
+                # travel/position or verification of actual BLE behavior.
+                tx = self.tx[:]
+                current = ((tx[0] >> 7) & 1) | ((tx[1] & 1) << 1)
+                requested = 1 if data == b"\x0a" else 2
+                selected = 0 if current == requested else requested
+                tx[0] = (tx[0] & 0x7f) | ((selected & 1) << 7)
+                tx[1] = (tx[1] & 0xfe) | ((selected >> 1) & 1)
+                self.emit(const.TX_UUID, tx.hex())
             elif data in const.FAN_COMMANDS:
                 self.set_level(const.FAN_COMMANDS.index(data))
             elif data in (b"\x0f", b"\x10", b"\x11", b"\x12", b"\x25", b"\x26"):
@@ -385,6 +421,137 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
             await task
         except asyncio.CancelledError:
             pass
+
+    async def test_lift_select_reverse_and_clear_exact_bytes(self):
+        await self.start_session()
+        initial = self.hood.state
+        await self.hood.test_lift_command(const.LiftCommand.DOWN)
+        self.assertEqual(self.hood.state.lift_selection, const.LiftSelection.DOWN)
+        await self.hood.test_lift_command(const.LiftCommand.DOWN)  # No accidental same-direction stop.
+        self.assertEqual(len(self.client.writes), 1)
+        await self.hood.test_lift_command(const.LiftCommand.UP)
+        self.assertEqual(self.hood.state.lift_selection, const.LiftSelection.UP)
+        await self.hood.test_lift_command(const.LiftCommand.STOP)
+        self.assertEqual(self.hood.state.lift_selection, const.LiftSelection.NONE)
+        await self.hood.test_lift_command(const.LiftCommand.DOWN)
+        await self.hood.test_lift_command(const.LiftCommand.STOP)
+        self.assertEqual(self.client.writes, [
+            (const.RX_UUID, b"\x0b", False), (const.RX_UUID, b"\x0a", False),
+            (const.RX_UUID, b"\x0a", False), (const.RX_UUID, b"\x0b", False),
+            (const.RX_UUID, b"\x0b", False),
+        ])
+        self.assertEqual(self.hood.state, initial)
+        result = self.hood.diagnostics()
+        self.assertEqual(result["lift_selected_direction"], "none")
+        self.assertFalse(result["lift_physical_motion_known"])
+        self.assertFalse(result["lift_test_blocked"])
+
+    async def test_lift_stop_uses_latch_even_if_mechanical_endpoint_unknown(self):
+        await self.start_session()
+        # Owner observed down TX stays latched after the physical lower limit.
+        self.client.emit(const.TX_UUID, "00 81 08 00")
+        self.assertEqual(self.hood.diagnostics()["lift_selected_direction"], "down")
+        self.assertFalse(self.hood.diagnostics()["lift_physical_motion_known"])
+        self.assertEqual(self.client.writes, [])
+        await self.hood.test_lift_command(const.LiftCommand.STOP)
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0b", False)])
+        self.assertEqual(self.hood.state.lift_selection, const.LiftSelection.NONE)
+        with self.assertRaisesRegex(FakeHAError, "No lift direction selected"):
+            await self.hood.test_lift_command(const.LiftCommand.STOP)
+        self.assertEqual(len(self.client.writes), 1)
+
+    async def test_lift_rejects_not_ready_unsupported_reserved_and_invalid(self):
+        with self.assertRaisesRegex(FakeHAError, "not initialized"):
+            await self.hood.test_lift_command(const.LiftCommand.UP)
+        await self.start_session()
+        with self.assertRaisesRegex(FakeHAError, "Invalid"):
+            await self.hood.test_lift_command("up")
+        self.client.emit(const.CF_UUID, "b7 01 00")
+        with self.assertRaisesRegex(FakeHAError, "unsupported"):
+            await self.hood.test_lift_command(const.LiftCommand.DOWN)
+        self.client.emit(const.CF_UUID, "bf 01 00")
+        self.client.emit(const.TX_UUID, "80 81 08 00")
+        self.assertEqual(self.hood.diagnostics()["lift_selected_direction"], "reserved")
+        for command in const.LiftCommand:
+            with self.assertRaisesRegex(FakeHAError, "unknown"):
+                await self.hood.test_lift_command(command)
+        self.assertEqual(self.client.writes, [])
+        self.assertFalse(self.hood.diagnostics()["lift_test_blocked"])
+
+    async def test_lift_rejects_busy_without_queueing(self):
+        await self.start_session()
+        self.client.emit(const.TX_UUID, "80 80 08 00")
+        async with self.hood._command_lock:
+            for command in (const.LiftCommand.DOWN, const.LiftCommand.STOP):
+                with self.assertRaisesRegex(FakeHAError, "busy"):
+                    await self.hood.test_lift_command(command)
+        self.assertEqual(self.client.writes, [])
+        self.assertEqual(self.hood.state.lift_selection, const.LiftSelection.UP)
+
+    async def test_lift_waits_for_matching_fresh_tx_and_serializes(self):
+        await self.start_session()
+        self.client.confirm_writes = False
+        with patch.object(connection, "CONFIRM_TIMEOUT", 1):
+            task = asyncio.create_task(self.hood.test_lift_command(const.LiftCommand.DOWN))
+            await self.wait_for_pulse_start()
+            self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0b", False)])
+            self.assertEqual(self.hood.state.lift_selection, const.LiftSelection.NONE)
+            self.client.emit(const.TX_UUID, "00 82 08 00")  # unrelated effect state
+            self.client.emit(const.TX_UUID, "01")  # malformed
+            self.client.emit(const.TX_UUID, "80 80 08 00")  # wrong direction
+            await checkpoint()
+            self.assertFalse(task.done())
+            with self.assertRaisesRegex(FakeHAError, "busy"):
+                await self.hood.test_lift_command(const.LiftCommand.STOP)
+            self.client.emit(const.TX_UUID, "00 81 08 00")
+            await task
+        self.assertEqual(self.hood.state.lift_selection, const.LiftSelection.DOWN)
+        self.assertEqual(len(self.client.writes), 1)
+
+    async def test_lift_timeout_blocks_until_reload_and_no_resend_on_reconnect(self):
+        session = await self.start_session()
+        self.client.confirm_writes = False
+        with self.assertRaisesRegex(FakeHAError, "unconfirmed.*physical remote"):
+            await self.hood.test_lift_command(const.LiftCommand.DOWN)
+        await session
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0b", False)])
+        self.assertTrue(self.hood.diagnostics()["lift_test_blocked"])
+        self.client = FakeClient(events=self.events)
+        await self.start_session()
+        for command in const.LiftCommand:
+            with self.assertRaisesRegex(FakeHAError, "reload"):
+                await self.hood.test_lift_command(command)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_lift_cancel_does_not_send_stop_or_retry(self):
+        session = await self.start_session()
+        self.client.confirm_writes = False
+        with patch.object(connection, "CONFIRM_TIMEOUT", 1):
+            task = asyncio.create_task(self.hood.test_lift_command(const.LiftCommand.UP))
+            await self.wait_for_pulse_start()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        await session
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0a", False)])
+        self.assertTrue(self.hood.diagnostics()["lift_test_blocked"])
+
+    async def test_lift_disconnect_during_write_blocks_and_never_resends(self):
+        session = await self.start_session()
+        original = self.client.write_gatt_char
+        self.client.confirm_writes = False
+
+        async def write(uuid, data, response):
+            await original(uuid, data, response)
+            self.client.is_connected = False
+            self.hood._disconnected(self.client)
+
+        self.client.write_gatt_char = write
+        with self.assertRaisesRegex(FakeHAError, "physical remote"):
+            await self.hood.test_lift_command(const.LiftCommand.UP)
+        await session
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0a", False)])
+        self.assertTrue(self.hood.diagnostics()["lift_test_blocked"])
 
     async def test_registration_order_cleanup_and_no_startup_command(self):
         task = await self.start_session()

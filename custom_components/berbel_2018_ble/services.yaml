@@ -47,3 +47,18 @@ dim_light:
           step: 1
           unit_of_measurement: s
           mode: box
+
+test_lift_command:
+  fields:
+    command:
+      required: true
+      selector:
+        select:
+          options:
+            - up
+            - down
+            - stop
+    supervised:
+      required: true
+      selector:
+        boolean:

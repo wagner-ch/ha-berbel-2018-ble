@@ -1,5 +1,5 @@
 """Constants for the Berbel 2018 smartphone protocol."""
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 
 DOMAIN = "berbel_2018_ble"
 CONF_ADAPTER = "adapter"
@@ -55,6 +55,30 @@ DIM_SECONDS = tuple(range(1, 9))
 DIM_DEFAULT_SECONDS = 1
 DIM_START_TIMEOUT = 2
 DIM_STOP_TIMEOUT = 3
+
+
+class LiftSelection(IntEnum):
+    """Raw TX latch, not physical motor movement or position."""
+
+    NONE = 0
+    UP = 1
+    DOWN = 2
+    RESERVED = 3
+
+
+class LiftCommand(StrEnum):
+    """Explicit, supervised beta requests (not cover states)."""
+
+    UP = "up"
+    DOWN = "down"
+    STOP = "stop"
+
+
+# Source-derived smartphone bytes; hardware verification pending.
+LIFT_TOGGLES = {
+    LiftSelection.UP: b"\x0a",
+    LiftSelection.DOWN: b"\x0b",
+}
 
 
 # Ordinary fan commands accepted by the owner on the tested hood.

@@ -9,7 +9,7 @@ Current baseline: **v0.4.0 published stable, owner accepted the v0.4.0b5 impleme
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
 | B04 | v0.4.0 | Done; owner accepted v0.4.0b5; v0.4.0 published | Three dimmable lights |
-| B05 | v0.5.0 | B05-A evidence collection started; control blocked pending verification | Lift |
+| B05 | v0.5.0 | B05-A passive evidence collected; B05-B supervised beta pending hardware verification | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
 
@@ -177,23 +177,21 @@ Record per-light observations (including lack of change):
 
 ## B05 — Lift (evidence and human supervision first)
 
-Target v0.5.0. Branch `feature/b05-lift-control`, based on published v0.4.0. Only B05-A is started. No lift commands have been added to the integration.
+Target v0.5.0. Branch `feature/b05-lift-control`, based on published v0.4.0.
 
-### B05-A — Owner observations and passive verification
+### B05-A — Owner observations and passive verification (v0.5.0b1)
 
-Source-derived RX candidates are `0a` (up) and `0b` (down); TX bits 7–8 encode reported movement, CF bit 3 indicates lift capability. No absolute position or endpoint status is established. The owner reported normal button operation: downward movement continues to the installation-calibrated lower setpoint; pressing down again during downward movement stops; pressing up during downward movement stops and reverses upward. Upward movement continues to its calibrated upper setpoint and slows approximately 10 cm before that setpoint. See PROTOCOL.md B05. This is observed physical behavior, not verification of the BLE command bytes.
+Complete for direction-selection semantics on the owner's hood. The physical remote stops on repeated same-direction presses during motion and reverses on opposite-direction presses. The passive TX capture establishes that bits 7–8 represent a direction latch, not motor motion: they can remain set after reaching the lower endpoint. See PROTOCOL.md B05 for anonymized frames. CF bit 3 indicates lift support. No position or endpoint signal, upper endpoint TX sequence or lost-link motor behavior is established.
 
-Before implementing write controls:
-- Confirm whether pressing up again while traveling upward stops it, and whether pressing down during upward travel reverses it. Clarify whether the observations came from the physical remote or original app.
-- Use the existing v0.4.0 integration's **Enable debug logging**, with the hood connected, and ordinary remote controls under direct supervision. Keep the movement area clear and remote/normal stop control available. Record a stationary starting frame, down movement and same-direction stop, up movement and same-direction stop (if known), and normal arrival at each calibrated endpoint. Record the time of each button press and observed motion. No deliberate disconnect, no obstruction tests, no configuration changes or guessed BLE writes.
-- Compare TX movement-field changes with observed direction and stopped state. Verify CF lift capability in downloaded diagnostics. An idle-looking field must not be interpreted as a known absolute position or confirmed endpoint; reserved field value 3 must not authorize a stop command.
-- If the evidence supports a supervised BLE beta, validate only the source-derived up/down bytes one at a time using the existing initialized connection and common command lock. The owner performs the tests in view of the hood. No automatic retries, no movement on startup/reconnect/unload, no timed or unattended lift operations, and no experimental movements when state is unknown.
+### B05-B — Supervised BLE command validation (v0.5.0b2)
 
-### B05-B — Proposed interface (pending evidence)
+Expose only the admin test action `berbel_2018_ble.test_lift_command` with explicit `supervised: true`. Use the source-derived up/down bytes (0a/0b) and the existing shared lock and current-session notification confirmation. Up/down requests already selected are no-ops; stop sends the currently selected direction's byte to clear its latch. Reject no selection for stop, reserved selection, missing CF lift capability, unready session and busy state. A failed or unconfirmed write is never retried; block further lift tests until the owner checks the hood and reloads. No commands on startup, disconnect, reconnect or unload.
 
-Prefer clear Lift up / Lift down / Stop controls and actual reported motion state over an absolute-position slider. If same-direction stop semantics are established for both directions via BLE, choose the stop byte only from a fresh unambiguous moving state while holding the existing command lock; never send a guessed stop when idle or unknown. Do not equate any acknowledged write with mechanical motion or infer an endpoint solely from stopped movement. If a cover entity is appropriate after verification, expose only supported movement features; no position percentage or fictitious open/closed state.
+**Acceptance:** Follow README's supervised checklist. Record physical response, matching TX selection, same-direction stop (both ways), reversals, and normal endpoint behavior. Keep the movement area clear and physical remote available. Do not deliberately disconnect or obstruct the lift. Do not proceed if stop fails or the motor behaves unexpectedly. Existing fan/light/dimming operations must remain functional. BLE physical acceptance is pending; 109 offline tests pass.
 
-**Acceptance:** physical direction and cancellation/end behavior proven; actual notifications reflect movement; concurrent commands cannot conflict; no autonomous moves; clear limitations; owner signs off. If safe stop or direction state cannot be established, leave command controls unsupported. No beta release until the next evidence-driven implementation is approved.
+### B05-C — Routine controls (pending B05-B acceptance)
+
+After the owner verifies both directions and cancellation, prefer clear Lift up / Lift down / Stop controls and optionally a read-only selected-direction diagnostic. Do not represent the latch as a moving/stopped signal or absolute position. As no reliable open/closed position or true motion feedback exists, do not introduce a cover slider or fictitious cover state. Any future routine controls require explicit review of endpoint/restart semantics and safe stop behavior. No autonomous timed movements or retry after uncertainty. Owner acceptance and review required before stable release.
 
 ## B06 — Additional features
 

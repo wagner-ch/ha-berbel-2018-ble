@@ -54,6 +54,20 @@
           "description": "Whole seconds from 1 to 8; defaults to 1 second."
         }
       }
+    },
+    "test_lift_command": {
+      "name": "Test lift command (experimental)",
+      "description": "Supervised test only. Sends at most one source-derived lift toggle, confirms only the selected direction, not actual motion or position. Never automate. Use the physical remote if uncertain.",
+      "fields": {
+        "command": {
+          "name": "Command",
+          "description": "Select up or down (already selected is a no-op), or stop (clears the currently selected direction)."
+        },
+        "supervised": {
+          "name": "Supervised",
+          "description": "Confirm that the lift path is clear, you are watching the hood and have the physical remote available."
+        }
+      }
     }
   },
   "entity": {

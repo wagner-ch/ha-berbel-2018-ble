@@ -19,7 +19,7 @@ from .const import (
     DIM_CAPABILITIES, DIM_DEFAULT_SECONDS, DIM_PULSES, DIM_SECONDS,
     DIM_START_TIMEOUT, DIM_STOP_TIMEOUT, DIM_TEST_SECONDS,
     FAN_COMMANDS, FAN_SPEED_COUNT, INITIAL_TIMEOUT, LIGHT_CAPABILITIES, LIGHT_TOGGLES,
-    LightChannel, RX_UUID, SERVICE_UUID, TX_UUID,
+    LIFT_TOGGLES, LiftCommand, LiftSelection, LightChannel, RX_UUID, SERVICE_UUID, TX_UUID,
 )
 from .dimming_probe import DimmingProbe
 from .gatt import LocalGatt
@@ -65,6 +65,7 @@ class BerbelConnection:
         self._pulse_channel: LightChannel | None = None
         self._pulse_blocked = False
         self._last_pulse: dict | None = None
+        self._lift_test_blocked = False
         self._brightness: dict[LightChannel, BrightnessEstimate | None] = {
             channel: None for channel in LightChannel
         }
@@ -399,6 +400,72 @@ class BerbelConnection:
     async def set_effect(self, target: bool) -> None:
         """Retain the original effect-control entry point."""
         await self.set_light(LightChannel.EFFECT, target)
+
+    def supports_lift(self) -> bool:
+        return bool(self.config is not None and self.config.get("lift") is True)
+
+    async def test_lift_command(self, command: LiftCommand) -> None:
+        """Supervised selection test; TX confirms only the requested direction latch."""
+        if not isinstance(command, LiftCommand):
+            raise HomeAssistantError("Invalid Berbel lift command")
+        if self._lift_test_blocked:
+            raise HomeAssistantError(
+                "Previous lift command uncertain; use the physical remote, check the hood and reload Berbel"
+            )
+
+        # A motor test must not start later, unexpectedly, behind a dimming
+        # operation or another command. The physical remote remains the stop
+        # mechanism if HA is busy or unavailable.
+        if (
+            self._command_lock.locked()
+            or (self._pulse_task is not None and not self._pulse_task.done())
+            or (self._dimming_task is not None and not self._dimming_task.done())
+        ):
+            raise HomeAssistantError("Berbel is busy; lift test not queued; use the physical remote")
+
+        attempted = False
+
+        def prepare(state: HoodState):
+            nonlocal attempted
+            if not self.supports_lift():
+                raise HomeAssistantError("Berbel lift is unsupported")
+            selected = state.lift_selection
+            if selected == LiftSelection.RESERVED:
+                raise HomeAssistantError("Berbel lift selection unknown; use the physical remote")
+            if command is LiftCommand.STOP:
+                if selected == LiftSelection.NONE:
+                    # No valid direction-specific stop byte can be chosen.
+                    # Neither bit being set does not establish physical stop.
+                    raise HomeAssistantError(
+                        "No lift direction selected; no stop sent; use the physical remote if needed"
+                    )
+                payload = LIFT_TOGGLES[selected]
+                target = LiftSelection.NONE
+            else:
+                target = LiftSelection.UP if command is LiftCommand.UP else LiftSelection.DOWN
+                if selected == target:
+                    _LOGGER.info("Berbel lift %s already selected; no write (motion unknown)", command.value)
+                    return None
+                payload = LIFT_TOGGLES[target]
+            attempted = True
+            return payload, lambda updated: (
+                self.supports_lift() and updated.lift_selection == target
+            )
+
+        try:
+            # Uses the existing session guard, confirmation and lock; exactly
+            # one source-derived write. No retry or automatic stop after error.
+            await self._command(f"lift {command.value} selection", prepare)
+        except (Exception, asyncio.CancelledError) as exc:
+            if attempted:
+                self._lift_test_blocked = True
+                self._publish()
+                _LOGGER.warning("Berbel lift selection uncertain; use the physical remote before reloading")
+                if not isinstance(exc, asyncio.CancelledError):
+                    raise HomeAssistantError(
+                        "Berbel lift command unconfirmed; use the physical remote, check the hood and reload Berbel"
+                    ) from exc
+            raise
 
     @staticmethod
     def _fan_request(state: HoodState, level: int):
@@ -768,6 +835,13 @@ class BerbelConnection:
             "cf_count": self.cf_count,
             "state": asdict(self.state) if self.state is not None else None,
             "capabilities": self.config,
+            "lift_selected_direction": (
+                self.state.lift_selection.name.lower()
+                if self.available and self.supports_lift() and self.state is not None
+                else None
+            ),
+            "lift_physical_motion_known": False,
+            "lift_test_blocked": self._lift_test_blocked,
             "brightness_estimates": {
                 channel.value: {
                     "level": estimate.level if estimate else None,

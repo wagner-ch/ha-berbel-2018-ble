@@ -1,14 +1,14 @@
 # Incremental development roadmap
 
-Current baseline: **v0.2.1, owner reports successful HACS installation** (v0.2.0 fan and effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
+Current baseline: **v0.3.0, owner reports fully functional and stable** (v0.2.1 HACS installation and v0.2.0 fan/effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
 
 | Task | Target | Status | Outcome |
 |---|---|---|---|
 | B01 | v0.1.0 | Done | Native GATT handshake; effect light |
 | B02 | v0.2.0 | Done; owner reports all tests succeeded | Fan on/off and ordinary speed control |
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
-| B03 | v0.3.0 | Candidate; hardware acceptance pending | Cooktop and ceiling lights |
-| B04 | v0.4.0 | Blocked on protocol evidence | Three dimmable lights |
+| B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
+| B04 | v0.4.0 | B04-A evidence collection; control design pending | Three dimmable lights |
 | B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
@@ -94,26 +94,46 @@ Proposed branch: `feature/repository-installation`. Target release: v0.2.1.
 
 > Implement only B02-P-A from ROADMAP.md on a new packaging branch. Preserve existing behavior and IDs. Prepare HACS-compatible layout, metadata, GitHub Actions tests/ZIP validation and README buttons. Run tests and validate packaging. Publish a candidate branch/draft PR only when authorized; stop before release, merge, deploy or B03.
 
-## B03 — Other lights (0.3.0 candidate)
+## B03 — Other lights (0.3.0 accepted)
 
 Add cooktop (`09`, TX bit 3) and ceiling/ambience (`0d`, TX bit 19). The user's three lights are cooktop, normal/effect and ceiling/ambience; confirm labels and actual fixture behavior. Use existing common toggle helper and per-light confirmed state, not independent BLE clients or duplicated lock. Keep stable effect unique ID. Use known CF capability bits to avoid claiming optional light functionality when unsupported; ask about device-specific flags if inconsistent. Cooktop has no explicit existence bit in supplied CF. Expose on/off only initially.
 
 **Candidate branch:** `release/0.3.0`. Generic on/off entity uses the existing command confirmation helper and lock. Cooktop is always registered (no CF presence flag); existing effect remains registered with its unchanged ID and is available when supported. Ceiling is added once when a ready session reports its CF capability. Unsupported commands are rejected before writes; capability changes during queued actions are checked under the shared lock. Neither dimming nor lift is added.
 
-**Owner acceptance before release:** install the candidate and restart HA without removing the config entry. Check all three lights appear as appropriate, and their physical labels match the entities. Toggle each separately on/off; confirm independent TX state, no effects on other lights or fan, redundant requests cause no write, physical remote changes update HA, and reload/reconnect causes no unsolicited action. Record observations or redacted diagnostics before marking 09/0d verified. If behavior or a capability is inconsistent, stop and investigate with the owner rather than guessing.
+**Owner acceptance (done):** The owner reported v0.3.0 fully functional and stable after merging PR #3. This records overall acceptance, not individual raw frames or dimming behavior. The following checklist is retained for regression: install the candidate and restart HA without removing the config entry. Check all three lights appear as appropriate, and their physical labels match the entities. Toggle each separately on/off; confirm independent TX state, no effects on other lights or fan, redundant requests cause no write, physical remote changes update HA, and reload/reconnect causes no unsolicited action. Record observations or redacted diagnostics before marking 09/0d verified. If behavior or a capability is inconsistent, stop and investigate with the owner rather than guessing.
 
 **Additional release preparation:** owner requested a permissive open-source license and repository topics; use MIT with notices and preserve it in the runtime package. The provenance review is documented in THIRD_PARTY_NOTICES.md. No proprietary app code, vendor artwork, other integration code or dependencies are redistributed. Do not rewrite prior history or release tags without explicit approval.
 
 ## B04 — Dimming (evidence first)
 
-Source provides start/stop for cooktop, effect, ceiling (0f/10, 11/12, 25/26). This does **not** establish absolute brightness or a known direction. First collect supervised app behavior/trace and determine whether brightness feedback exists, direction/limits, ramp speed and stop/disconnect semantics. Investigate unknown characteristics read-only/notifications only under explicit owner approval; never assume meaning or write to them.
+Branch: `feature/b04-dimming`, starting from the accepted v0.3.0 main independently of PR #4. Target v0.4.0; no new manifest version or release publication in the evidence-only phase.
 
-Then choose a design:
-- If absolute measured/settable levels are proven, implement HA brightness with actual state feedback and tests for endpoints/direction.
-- If only a relative start/stop operation is available and safe, consider explicit bounded dimming actions rather than an absolute slider. Provide serialized start/stop, a finite deadline, stop on cancellation/failure where possible, and document limitations. No restart-resume or queued start commands.
-- If reliable stop cannot be proven, defer the controls.
+### B04-A — Supervised evidence collection
 
-**Acceptance:** reliable stop is verified; commands cannot leave a lamp ramping unintentionally; fail-safe behavior and realistic feedback documented and tested. No fabricated brightness.
+The existing Android delegate provides three start/stop pairs (see PROTOCOL.md), not an absolute level or direction command. Confirm the original remote/app operation and collect raw notifications before deciding on a HA implementation.
+
+1. With v0.3.0 running normally, open the Berbel integration's three-dot menu in HA and enable debug logging. Download integration diagnostics before testing (initial TX, CF and capabilities). Keep the hood in view and lift area clear; use only the ordinary light buttons on the original remote.
+2. Select one light at a time: cooktop, normal/effect, ceiling/ambience. Turn it on at its current brightness, then hold its ordinary dimmer button briefly (about one second) and release. Record whether it dims, whether it stops immediately on release, and whether held brightness stays stable. Repeat one short hold and note whether the direction reverses, continues or cycles. Use the existing remote's normal operation only; stop if unexpected behavior occurs.
+3. If the owner knows the ordinary dimmer operation at a limit, report whether it stops, reverses or wraps there. Record whether normal off/on restores the previous level. Do not deliberately interrupt the BLE session mid-ramp or send test bytes to discover the failure behavior; first establish that behavior from app source, normal observations or a separately approved supervised test.
+4. Record which light was tested, approximate initial/final brightness (descriptive, not an asserted measured percentage), start/release timestamps, direction and physical result. Note whether HA's on/off state changed even though the lamp stayed lit. Download diagnostics again and disable debug logging to download the log. Redact MAC addresses, D-Bus device paths and other personal data before sharing; preserve timestamps and full raw TX/CF hex. The existing debug logger records all valid TX/CF payload bytes, including extra bytes. Absence of notifications during dimming is an important observation, not proof there is no feedback elsewhere.
+5. If useful, repeat using the original Android app, temporarily disabling the HA integration first so the two clients do not compete. Confirm whether the app exposes a slider, repeats start/stop on touch down/up/cancel, uses a timer, or reports current brightness. Ask the owner for the relevant app-UI event-handler excerpts (e.g. MainActivity.java, including dimmer touch/click handling); do not add decompiled app code to the repository. Re-enable HA afterwards. Do not infer app behavior from command strings alone.
+6. If actual brightness feedback is absent from TX/CF, discuss an explicit opt-in passive probe of the two unknown 2018 characteristics on the existing local GATT session. Only with separate owner approval: read their values and/or subscribe to notifications without writing to the characteristic values, keep all raw data opaque, limit capture, isolate probe failures from normal operation, and unsubscribe on teardown. No extra BLE client or automatic commands. If not authorized, defer the probe.
+
+Record per-light observations (including lack of change):
+
+| Light | First hold: direction / released stop? | Second hold: direction / released stop? | Limit & off/on memory | TX/CF changed? |
+|---|---|---|---|---|
+| Cooktop | Pending | Pending | Pending | Pending |
+| Normal/effect | Pending | Pending | Pending | Pending |
+| Ceiling/ambience | Pending | Pending | Pending | Pending |
+
+### B04-B — Implementation only after evidence
+
+- If absolute measured/settable levels are proven, implement HA brightness with actual state feedback and tests for endpoints/direction. Preserve existing entity IDs.
+- If only a relative start/stop operation is available and safe, consider explicit bounded dimming actions rather than an absolute slider. Provide serialized start/stop, a finite deadline, stop on cancellation/failure where possible, and document limitations. Use the same command lock and captured session; never issue commands on reconnect or use TX on/off as fictitious brightness confirmation. No restart-resume or queued start commands.
+- If reliable stop cannot be proven, defer the controls. Do not add any dimming command to a release merely because the source maps the bytes.
+
+**Acceptance:** reliable stop is verified; commands cannot leave a lamp ramping unintentionally; fail-safe behavior and realistic feedback documented and tested. Add offline tests for capability gating, correct channel, serialization, timeout/cancellation/disconnect, no startup/resend, and unaffected light/fan state; use only verified semantics. Owner tests each light under supervision. No fabricated brightness.
 
 ## B05 — Lift (evidence and human supervision first)
 

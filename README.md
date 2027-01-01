@@ -12,14 +12,14 @@ This is an unofficial integration for the 2018 BLE smartphone protocol, not the 
 
 1. Install and configure [HACS](https://www.hacs.xyz/docs/use/) first if needed.
 2. Click the button above, open your HA instance, and confirm adding the repository to HACS. Alternatively, in HACS open the three-dot menu → **Custom repositories**, enter `https://github.com/wagner-ch/ha-berbel-2018-ble`, select **Integration**, and add it.
-3. Open **Berbel 2018 BLE** in HACS and select **Download**. Choose v0.2.1 or later when available, or the default branch once the packaging changes have been merged. Do not select the old v0.1.0 prerelease.
+3. Open **Berbel 2018 BLE** in HACS and select **Download**. Choose the latest hardware-accepted **stable release** (v0.2.1 is the last confirmed baseline). Do not select the default branch or the old v0.1.0 prerelease. For testing, follow the beta channel instructions below.
 4. Restart Home Assistant Core. Continue to configuration below.
 
 No listing in the default HACS catalogue is required. The button opens HACS; the user must confirm the download. For unreleased review branches, use the manual ZIP or branch archive below until the change is merged or an approved release is available.
 
 ### Option 2 — Manual installation
 
-1. Download the [repository source archive](https://github.com/wagner-ch/ha-berbel-2018-ble/archive/refs/heads/main.zip) or download the chosen candidate branch archive for testing.
+1. Download the [source archive of a hardware-accepted release](https://github.com/wagner-ch/ha-berbel-2018-ble/releases) or download the chosen candidate branch archive for testing. Do not use the development branch for routine stable installs.
 2. Copy the complete `custom_components/berbel_2018_ble` directory into your HA configuration directory's `custom_components/` folder. This must produce `/config/custom_components/berbel_2018_ble/manifest.json`.
 3. Alternatively, download the manual-install ZIP from an approved GitHub release or the [GitHub Actions](https://github.com/wagner-ch/ha-berbel-2018-ble/actions) workflow artifacts (GitHub login may be required). Unzip the outer Actions artifact if applicable, then extract the versioned ZIP into the HA configuration directory. It already contains the `custom_components/berbel_2018_ble/` path.
 4. Restart Home Assistant Core.
@@ -41,6 +41,25 @@ The setup button configures an installed integration; it does not install code. 
 ## Updates and switching from manual installation to HACS
 
 Back up the working integration directory and HA configuration before updating. For an existing manual installation of v0.2.0 with the same domain, add the repository in HACS, download the package into the existing directory and restart HA. Do **not** delete or recreate the config entry or entities. HACS updates can then be installed through HACS, followed by a Core restart. Check the fan and effect light after upgrading.
+
+### Update directly from Home Assistant
+
+HACS manages updates for the existing repository. No Berbel-specific update entity, token or background downloader is needed.
+
+1. In HA, go to **Settings → Updates**. Install the Berbel update when offered, after reviewing its release notes.
+2. If the update has not appeared, open HACS → **Berbel 2018 BLE** → three-dot menu → **Update information** to refresh the GitHub metadata.
+3. Use **Redownload** → **Need a different version?** to choose an explicit published release. If you originally downloaded the default branch, choose a release instead. This also lets you roll back to the known-good version.
+4. Restart Home Assistant Core after the download. Keep the existing Berbel configuration and entities.
+
+If Berbel is not listed as an installed repository in HACS, first add and download it through HACS using the installation instructions. If the update entity is disabled, enable the HACS-managed update entity for this repository under **Settings → Devices & services → Entities**.
+
+### Beta testing (opt-in)
+
+Stable users do not need to change anything. For beta testing, find the HACS-managed **prerelease** switch for Berbel 2018 BLE in **Settings → Devices & services → Entities** (include disabled entities in the filter). Enable the entity if disabled, then turn the switch **on**. HACS can now consider published prereleases when checking for updates. Alternatively select a specific beta release via **Redownload** → **Need a different version?**.
+
+Refresh repository information, install the desired test version and restart HA. Turn the switch **off** to return to stable-only update checks; if already running a beta, explicitly redownload the desired stable release and restart. Beta versions require supervised hardware validation. See [HACS update instructions](https://www.hacs.dev/docs/use/update/) and [release maintainer workflow](RELEASES.md).
+
+**Current release note:** v0.3.0 is a hardware-unverified candidate even though it was initially published as stable. Until the owner completes the release flag correction described in RELEASES.md, stable users should explicitly select v0.2.1. Testers may select v0.3.0 directly; future betas use a suffix such as `v0.4.0b1`.
 
 For manual updates, replace only the `berbel_2018_ble` component directory with the selected version, keeping the backup outside `custom_components`, and restart HA. Avoid mixing HACS and manual updates. To roll back, reinstall the known-good version (or restore the saved directory) and restart. Never touch the separate newer-hood integration.
 
@@ -67,7 +86,7 @@ Dimming and lift entities are intentionally not exposed yet. The owner confirmed
 
 All lights are on/off only. The new cooktop (RX `09`, TX bit 3) and ceiling (RX `0d`, TX bit 19) actions use the existing shared connection and command lock. Each request sends at most one toggle when the current state differs from the target; the corresponding TX bit must confirm the new state. An uncertain write is never repeated automatically.
 
-For hardware acceptance, install the candidate ZIP without deleting the existing config entry, restart HA, and test each light on and off individually. Check that the other lights and fan remain unchanged, repeated on/off requests are no-ops, and the physical remote updates HA. If the light labels or capabilities do not match the actual hood, stop and send diagnostics; do not try unverified commands. See ROADMAP.md for the regression checklist.
+For hardware acceptance, install the candidate release via HACS (or the candidate ZIP) without deleting the existing config entry, restart HA, and test each light on and off individually. Check that the other lights and fan remain unchanged, repeated on/off requests are no-ops, and the physical remote updates HA. If the light labels or capabilities do not match the actual hood, stop and send diagnostics; do not try unverified commands. See ROADMAP.md for the regression checklist.
 
 ## Fan control and regression testing
 
@@ -122,7 +141,7 @@ If setup fails, send the downloaded diagnostics and debug log. Remove the integr
 
 This code targets modern HA Core (Python 3.12+ with config entry runtime_data and shared Bluetooth discovery APIs). The pure protocol, fake-client lifecycle and command behavior can be tested using `python3 -m unittest discover -s tests -v` from the extracted archive root. The owner reports all v0.2.0 tests succeeded on the HAOS VM. v0.2.1 added HACS metadata, repository layout and CI packaging; the owner confirmed installation worked. v0.3.0 adds two light entities and checks for supported capabilities. The offline checks do not replace testing the new controls on a live HA instance.
 
-To build and validate the manual-install ZIP locally from a committed Git checkout, run `python3 scripts/build_package.py`. The output is `dist/berbel_2018_ble-<manifest version>.zip`; it contains only committed integration files, relative to the HA configuration directory. HACS uses the normal repository tree, not this optional ZIP. Versioned releases are only published after approval.
+To build and validate the manual-install ZIP locally from a committed Git checkout, run `python3 scripts/build_package.py`. The output is `dist/berbel_2018_ble-<manifest version>.zip`; it contains only committed integration files, relative to the HA configuration directory. HACS uses the normal repository tree, not this optional ZIP. Versioned releases are only published after approval using the [beta/stable release workflow](RELEASES.md).
 
 HA Bluetooth developer reference: https://contributors.home-assistant.io/core/integrations/bluetooth/
 

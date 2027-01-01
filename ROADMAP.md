@@ -8,7 +8,7 @@ Current baseline: **v0.3.0, owner reports fully functional and stable** (v0.2.1 
 | B02 | v0.2.0 | Done; owner reports all tests succeeded | Fan on/off and ordinary speed control |
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
-| B04 | v0.4.0 | B04-A evidence collection; control design pending | Three dimmable lights |
+| B04 | v0.4.0 | B04-A remote observations received; feedback investigation pending | Three dimmable lights |
 | B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
@@ -126,6 +126,8 @@ The existing Android delegate provides three start/stop pairs (see PROTOCOL.md),
 4. Record which light was tested, approximate initial/final brightness (descriptive, not an asserted measured percentage), start/release timestamps, direction and physical result. Note whether HA's on/off state changed even though the lamp stayed lit. Download diagnostics again and disable debug logging to download the log. Redact MAC addresses, D-Bus device paths and other personal data before sharing; preserve timestamps and full raw TX/CF hex. The existing debug logger records all valid TX/CF payload bytes, including extra bytes. Absence of notifications during dimming is an important observation, not proof there is no feedback elsewhere.
 5. If useful, repeat using the original Android app, temporarily disabling the HA integration first so the two clients do not compete. Confirm whether the app exposes a slider, repeats start/stop on touch down/up/cancel, uses a timer, or reports current brightness. Ask the owner for the relevant app-UI event-handler excerpts (e.g. MainActivity.java, including dimmer touch/click handling); do not add decompiled app code to the repository. Re-enable HA afterwards. Do not infer app behavior from command strings alone.
 6. If actual brightness feedback is absent from TX/CF, discuss an explicit opt-in passive probe of the two unknown 2018 characteristics on the existing local GATT session. Only with separate owner approval: read their values and/or subscribe to notifications without writing to the characteristic values, keep all raw data opaque, limit capture, isolate probe failures from normal operation, and unsubscribe on teardown. No extra BLE client or automatic commands. If not authorized, defer the probe.
+
+**2027-01-01 owner observations:** release stops immediately, the next hold reverses direction, and switching off/on appears to restore full brightness. The supplied 14 TX frames contain only three distinct values, with changes limited to the known cooktop/effect on/off flags; no brightness field changes or CF frames were observed. See PROTOCOL.md for the aggregate and limitations. The physical remote behavior is established as reported; actual BLE smartphone dim start/stop, limits, direction per light and disconnect behavior remain unverified. A passive probe for the unknown characteristics is the next proposed investigation, pending explicit approval.
 
 Record per-light observations (including lack of change):
 

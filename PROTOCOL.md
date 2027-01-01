@@ -166,6 +166,22 @@ The Android 2018 delegate maps the following actions. The callback parses only t
 
 No absolute set-brightness command, direction bit, ramp-complete acknowledgement, bounded run time, step size or disconnect-stop guarantee has been demonstrated. A TX on/off bit that stays on while dimming cannot confirm a brightness change. Do not equate GATT success with a physical stop, and do not estimate a percentage from time alone. Keep the existing on/off entities unchanged until the owner-supplied evidence supports a real brightness API.
 
+### Owner's remote observations (v0.3.0)
+
+The owner reported on 2027-01-01 that releasing the dimmer button stops the brightness ramp immediately, the next hold reverses the direction, and brightness is not retained when switching off/on (it appears to return to full brightness). These are observations through the physical remote, not yet verification of the smartphone-protocol start/stop bytes or behavior when a BLE connection is lost.
+
+The supplied HA debug excerpt contains 14 TX notifications and no CF notifications. There are only three distinct four-byte frames:
+
+| Raw TX | Count | Fan | Cooktop | Effect | Ceiling |
+|---|---:|---|---|---|---|
+| `00 82 00 00` | 2 | off | off | on | off |
+| `08 82 00 00` | 11 | off | on | on | off |
+| `08 80 00 00` | 1 | off | on | off | off |
+
+The fourth byte was always zero. The only changing bits are the already-known light on/off flags; repeated identical frames provide no observable brightness, ramp direction or progress. No per-light event timestamps were provided, and the log does not show the ceiling light on. Therefore this cannot establish whether a separate feedback channel exists, whether all three dimmers behave identically, or whether the apparent full-brightness reset is exact.
+
+Next: with separate owner approval, observe the two unidentified readable/notifiable 2018 characteristics on the existing local session, without issuing any control commands. Keep values opaque until correlated with physical observations. Do not synthesize brightness from TX or from elapsed dimming time. If no accurate absolute feedback/control is found, consider a bounded relative dim action only after the actual app-protocol stop and failure semantics are established.
+
 For supervised evidence collection with v0.3.0, see the B04-A procedure in ROADMAP.md. Do not send these start/stop bytes from the integration yet. A passive probe for the unknown characteristics must be separately approved, opt-in and limited to the existing session; do not write to them. Subscribing to notifications may require BLE CCCD configuration, not a control write.
 
 ## Open questions / verification work

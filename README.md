@@ -27,7 +27,7 @@ Control a Berbel range hood using its **2018 Bluetooth Low Energy smartphone pro
 
 ## 🏠 Home Assistant entities
 
-A fully equipped hood exposes **9 entities** (from v1.0.0b2):
+A fully equipped hood exposes **9 entities** (v1.0.0):
 
 | Entity type | Count | Controls and status |
 | --- | ---: | --- |

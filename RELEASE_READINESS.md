@@ -1,6 +1,6 @@
 # v1.0 release readiness (B07)
 
-Baseline: published [v0.6.0](https://github.com/wagner-ch/ha-berbel-2018-ble/releases/tag/v0.6.0), which the owner accepted on a HOOD_PER hood and merged in PR #8. The stable tag and main initially pointed at commit `3bfd71205939da54b2b4f274d9746c2f4e1f4713`. Candidate: **v1.0.0b2**, on `release/1.0.0-readiness`. v1.0.0b1 had no runtime changes and was accepted for the checks below. On 2027-01-02 the owner requested one final UI simplification: retire the three fixed one-second Dim buttons. No protocol, dimming action, slider, fan, lift or post-run behavior changes.
+Baseline: published [v0.6.0](https://github.com/wagner-ch/ha-berbel-2018-ble/releases/tag/v0.6.0), which the owner accepted on a HOOD_PER hood and merged in PR #8. The stable tag and main initially pointed at commit `3bfd71205939da54b2b4f274d9746c2f4e1f4713`. **v1.0.0 release-ready**, promoted from the accepted v1.0.0b2 on `release/1.0.0-readiness`. v1.0.0b1 had no runtime changes and was accepted for the checks below. On 2027-01-02 the owner requested one final UI simplification: retire the three fixed one-second Dim buttons. No protocol, dimming action, slider, fan, lift or post-run behavior changes.
 
 ## Review and evidence
 
@@ -36,13 +36,13 @@ Owner reported the following results on **2027-01-02**; GitHub CI passed for b1.
 - [x] Downloaded diagnostics confirmed useful. Manually remove addresses, private timestamps or other identifying data before posting any output.
 - [x] Roll back through HACS to v0.6.0 and restart without deleting the entry; verify existing entities and controls, then reinstall beta if desired. Disable prereleases when returning to stable.
 
-## Targeted follow-up — v1.0.0b2 (pending)
+## Targeted follow-up — v1.0.0b2 (owner accepted)
 
-After b2 CI succeeds, publish the beta and install it via HACS; restart Core with the hood stationary. Keep the existing config entry. The three retired buttons are intentionally removed; the nine retained entities should retain their IDs and configuration.
+b2 CI succeeded and the prerelease was published. On 2027-01-02 the owner verified the nine entities and dimming controls and requested the stable version. This is the owner's overall acceptance of the UI change; individual registry, reload and explicit pulse-duration traces were not separately supplied. The idle connection interruption/recovery check remains unverified. The stable promotion changes only the manifest version and documentation; no runtime changes.
 
-- [ ] Verify **Dim cooktop light**, **Dim effect light** and **Dim ceiling light** disappear from the hood and entity registry (no unavailable remnants), while the three light entities, fan, lift buttons and post-run entities retain their IDs.
-- [ ] Check the three brightness sliders and the existing `berbel_2018_ble.dim_light` action (one-second default and a supervised explicit duration) remain functional. Confirm no unsolicited control during restart. Check any dashboards/automations referencing a retired button and replace those references if necessary.
-- [ ] Reload once while idle and verify the removal is idempotent and all nine retained entities still work. The prior b1 idle connection interruption/recovery check remains untested; complete it only while stationary and not dimming, or explicitly acknowledge it remains unverified before promotion. Do not deliberately disconnect during movement/dimming.
+- [x] Owner confirmed the nine remaining entities after retiring the three fixed-pulse buttons.
+- [x] Owner confirmed dimming controls work. Replace dashboard or automation references to retired buttons if necessary.
+- [ ] Separate b2 reload/idempotence and the prior b1 idle connection interruption/recovery were not explicitly reported as hardware-tested. Fake lifecycle regression covers these paths; the owner requested stable promotion. Do not deliberately disconnect during movement/dimming.
 
 Never cause a deliberate disconnect during lift motion or active dimming. Cancel testing at unexpected physical behavior and use the physical remote. No lift-position or actual-motion feedback, physical dimming stop guarantee, measured brightness, support for all Berbel models, or Connect 2.0 automatic post-run guarantee is added by 1.0.
 

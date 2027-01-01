@@ -1,6 +1,6 @@
 # Incremental development roadmap
 
-Current baseline: **v0.4.0 published stable, owner accepted the v0.4.0b5 implementation** (v0.3.0 is the preceding stable release; v0.2.1 HACS installation and v0.2.0 fan/effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
+Current baseline: **v0.5.0 release-ready, owner accepted the v0.5.0b3 lift controls; v0.4.0 is the latest published stable until owner release** (v0.3.0 is the preceding stable release; v0.2.1 HACS installation and v0.2.0 fan/effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
 
 | Task | Target | Status | Outcome |
 |---|---|---|---|
@@ -9,7 +9,7 @@ Current baseline: **v0.4.0 published stable, owner accepted the v0.4.0b5 impleme
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
 | B04 | v0.4.0 | Done; owner accepted v0.4.0b5; v0.4.0 published | Three dimmable lights |
-| B05 | v0.5.0 | B05-A/B owner-verified; B05-C native lift buttons pending acceptance | Lift |
+| B05 | v0.5.0 | Done; owner accepted v0.5.0b3; stable v0.5.0 ready for merge and release | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
 
@@ -177,7 +177,7 @@ Record per-light observations (including lack of change):
 
 ## B05 — Lift (evidence and human supervision first)
 
-Target v0.5.0. Branch `feature/b05-lift-control`, based on published v0.4.0.
+Target v0.5.0. Branch `feature/b05-lift-control`, based on published v0.4.0. B05 is complete for normal operation on the tested hood; release promotion pending owner merge and publication.
 
 ### B05-A — Owner observations and passive verification (v0.5.0b1)
 
@@ -187,13 +187,13 @@ Complete for direction-selection semantics on the owner's hood. The physical rem
 
 Expose only the admin test action `berbel_2018_ble.test_lift_command` with explicit `supervised: true`. Use the source-derived up/down bytes (0a/0b) and the existing shared lock and current-session notification confirmation. Up/down requests already selected are no-ops; stop sends the currently selected direction's byte to clear its latch. Reject no selection for stop, reserved selection, missing CF lift capability, unready session and busy state. A failed or unconfirmed write is never retried; block further lift tests until the owner checks the hood and reloads. No commands on startup, disconnect, reconnect or unload.
 
-**Acceptance:** Follow README's supervised checklist. Record physical response, matching TX selection, same-direction stop (both ways), reversals, and normal endpoint behavior. Keep the movement area clear and physical remote available. Do not deliberately disconnect or obstruct the lift. Do not proceed if stop fails or the motor behaves unexpectedly. Existing fan/light/dimming operations must remain functional. Owner accepted normal BLE operation in v0.5.0b2: both directions, physical stop, reversal, repeated same-direction request without change, slowing approximately 5–10 cm before either calibrated endpoint, and autonomous stop at both endpoints. No new TX traces or lost-link tests were supplied; the 109 offline tests passed. B05-B is complete for the tested hood.
+**Acceptance:** Follow README's supervised hardware regression checklist. Record physical response, matching TX selection, same-direction stop (both ways), reversals, and normal endpoint behavior. Keep the movement area clear and physical remote available. Do not deliberately disconnect or obstruct the lift. Do not proceed if stop fails or the motor behaves unexpectedly. Existing fan/light/dimming operations must remain functional. Owner accepted normal BLE operation in v0.5.0b2: both directions, physical stop, reversal, repeated same-direction request without change, slowing approximately 5–10 cm before either calibrated endpoint, and autonomous stop at both endpoints. No new TX traces or lost-link tests were supplied; the 109 offline tests passed. B05-B is complete for the tested hood.
 
 ### B05-C — Native buttons (v0.5.0b3)
 
 Add Lift up / Lift down / Lift stop buttons to the existing device, created once when initialized CF reports lift support. Reuse the hardware-accepted b2 command path, preserving the supervised test action, direction latch, no-op for repeated direction, shared lock, same-session TX confirmation and uncertainty block. Stop is available only when a direction is selected; all controls are unavailable for missing capability, disconnected/unready or reserved selection, or uncertain commands. A busy request is rejected; the normal physical remote remains the fallback. No new position estimate, cover state, movement sensor, autonomous timed travel, retry or automatic stop. Existing diagnostics show the selected direction rather than physical movement.
 
-**Acceptance:** Install v0.5.0b3 and test the three buttons in view of the hood. Verify both directions, stop in either direction, reversal, repeat requests, normal ends of travel, and remote-driven selection/stop availability; check existing lights and fan still work. Do not deliberately disconnect or obstruct the moving hood; verify idle reload sends no movement. Confirm the additional entity controls before promotion to stable v0.5.0. Unknown endpoint feedback and disconnect-stop behavior remain documented limits.
+**Acceptance:** The owner installed v0.5.0b3, reported that the lift buttons work perfectly, and requested promotion to stable v0.5.0. This is overall normal-operation hardware acceptance on the owner's hood, not a separate trace for every regression case. The 115 offline tests passed for b3. Preserve the README supervised regression checklist for future upgrades and other hoods. Unknown physical movement, position, endpoint feedback and disconnect-stop behavior remain documented limits. Stable promotion changes only documentation and manifest version, not runtime implementation.
 
 ## B06 — Additional features
 

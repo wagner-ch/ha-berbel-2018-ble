@@ -9,13 +9,13 @@ HACS provides the Home Assistant update entity and optional prerelease switch. T
 
 Examples show the version format, not a scheduled release. Keep version progression monotonic within each channel. Stable users get stable releases only; testers can opt in to newer prereleases and later receive the final stable version. Do not select the default branch as an installation version for regular users: it may contain merged but untested code.
 
-## Existing releases and diagnostic beta
+## Existing releases and release-ready candidates
 
 The owner confirmed v0.3.0 as fully functional and stable on the tested hood. It remains a valid stable rollback release; do not reclassify it.
 
 The existing v0.4.0b1 prerelease tag already points to the main commit with manifest version 0.3.0. Do not move or overwrite it. v0.4.0b2 was used for the opt-in diagnostics on `feature/b04-dimming-feedback`; the owner supplied all three captures. The owner accepted the short supervised v0.4.0b3 pulse tests. The owner accepted v0.4.0b4 relative buttons and the 1–8 second action in normal operation. The owner installed v0.4.0b5 and accepted its estimated brightness sliders in normal use. PR #6 promotes the same implementation to v0.4.0. The owner merged PR #6 and published stable v0.4.0. Do not retag or overwrite any beta. Brightness estimates may drift, and a disconnected stop remains unverified; both limitations remain documented.
 
-B05 proceeds on `feature/b05-lift-control` (PR #7), based on stable v0.4.0. v0.5.0b1 was the passive evidence beta; the owner supplied remote observations and TX frames. The owner accepted v0.5.0b2 supervised lift commands in normal use (both directions, stop, reversal, repeated direction no-op, automatic calibrated endpoint stop). v0.5.0b3 adds native buttons using that command path and awaits owner entity-level acceptance. Publish it only as a prerelease after review. Stable v0.5.0 remains deferred until owner acceptance; motor feedback and lost-link stop are not established.
+B05 proceeds on `feature/b05-lift-control` (PR #7), based on stable v0.4.0. v0.5.0b1 was the passive evidence beta; the owner supplied remote observations and TX frames. The owner accepted v0.5.0b2 supervised lift commands in normal use (both directions, stop, reversal, repeated direction no-op, automatic calibrated endpoint stop). The owner tested v0.5.0b3 native lift buttons using that command path, reported that they work perfectly, and requested stable v0.5.0. PR #7 promotes the accepted b3 implementation with documentation and manifest version changes only. Stable v0.5.0 is release-ready, pending owner merge and dispatch of the stable workflow from main with hardware acceptance checked. Physical motor/position feedback and lost-link stop remain unverified. Do not retag or overwrite the betas.
 
 ## Publish future releases
 

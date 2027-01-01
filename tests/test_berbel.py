@@ -570,6 +570,149 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.events[-2:], ["disconnect", "unregister"])
         self.assertFalse(self.hood.available)
 
+    async def test_release_lifecycle_all_entities_reconnect_and_reload(self):
+        """Exercise the real entry point and every platform with a fake HA lifecycle."""
+        platforms = types.SimpleNamespace(LIGHT="light", FAN="fan", BUTTON="button",
+                                          BINARY_SENSOR="binary_sensor")
+        config_entries = sys.modules["homeassistant.config_entries"]
+        validation = types.ModuleType("homeassistant.helpers.config_validation")
+        validation.config_entry_only_config_schema = lambda domain: domain
+        typing_module = types.ModuleType("homeassistant.helpers.typing")
+        typing_module.ConfigType = dict
+        const_module = types.ModuleType("homeassistant.const")
+        const_module.CONF_ADDRESS = "address"
+        const_module.Platform = platforms
+        # The existing module fakes deliberately omit the integration entry point.
+        # Load its actual source here without changing the persistent fake package.
+        loader = importlib.machinery.SourceFileLoader(
+            "berbel_2018_ble._entrypoint",
+            str(ROOT / "custom_components" / const.DOMAIN / "__init__.py"),
+        )
+        spec = importlib.util.spec_from_loader(loader.name, loader, is_package=False)
+        entrypoint = importlib.util.module_from_spec(spec)
+        with patch.object(config_entries, "ConfigEntry", object, create=True), patch.dict(
+            sys.modules, {
+                "homeassistant.const": const_module,
+                "homeassistant.helpers.config_validation": validation,
+                "homeassistant.helpers.typing": typing_module,
+            },
+        ):
+            spec.loader.exec_module(entrypoint)
+
+        expected = {"fan", "cooktop_light", "effect_light", "ceiling_light",
+                    "cooktop_dim", "effect_dim", "ceiling_dim", "lift_up",
+                    "lift_down", "lift_stop", "start_post_run", "post_run_active"}
+        entities, unload_callbacks = [], []
+        entry = self._pulse_entry()
+        entry.data = {"address": TEST_ADDRESS, "adapter": "auto"}
+        entry.options = {"cooktop_sweep_seconds": 7.0}
+        entry.async_on_unload = unload_callbacks.append
+        modules = {"light": light, "fan": fan, "button": button, "binary_sensor": binary_sensor}
+
+        async def forward(current, names):
+            self.assertIs(current, entry)
+            self.assertEqual(set(names), set(modules))
+            for name in names:
+                await modules[name].async_setup_entry(None, current, entities.extend)
+
+        async def unload_platforms(current, names):
+            self.assertIs(current, entry)
+            self.assertEqual(set(names), set(modules))
+            for entity in entities:
+                entity.remove_listener()
+            return True
+
+        hass = types.SimpleNamespace(config_entries=types.SimpleNamespace(
+            async_forward_entry_setups=forward, async_unload_platforms=unload_platforms,
+        ))
+
+        def make_client(*args, **kwargs):
+            self.client.disconnected_callback = kwargs["disconnected_callback"]
+            return self.client
+
+        async def wait_ready(runtime):
+            async with asyncio.timeout(1):
+                while not runtime.available:
+                    runtime._changed.clear()
+                    await runtime._changed.wait()
+
+        def assert_identity():
+            self.assertEqual(len(entities), 12)
+            self.assertEqual({e._attr_unique_id for e in entities},
+                             {f"{TEST_ADDRESS}_{suffix}" for suffix in expected})
+            for entity in entities:
+                self.assertEqual(entity._attr_device_info["identifiers"],
+                                 {(const.DOMAIN, TEST_ADDRESS)})
+
+        with patch.object(connection.BerbelConnection, "_find_device",
+                          return_value=(object(), "/org/bluez/hci0")), patch.object(
+            connection, "BleakClient", make_client
+        ):
+            for cycle in range(2):
+                self.client = FakeClient(events=self.events)
+                self.assertTrue(await entrypoint.async_setup_entry(hass, entry))
+                runtime = entry.runtime_data
+                try:
+                    await wait_ready(runtime)
+                    assert_identity()
+                    self.assertEqual(runtime.sweep_seconds(const.LightChannel.COOKTOP), 7.0)
+                    for entity in entities:
+                        await entity.async_added_to_hass()
+                    if cycle == 0:
+                        old_client = self.client
+                        self.client = FakeClient(events=self.events)
+                        await old_client.disconnect()
+                        self.assertFalse(runtime.available)
+                        await wait_ready(runtime)
+                        self.assertIs(runtime.client, self.client)
+                        assert_identity()
+                        old_client.emit(const.TX_UUID, "00 00 00 00")
+                        self.assertEqual(runtime.state.fan_level, 3)
+                        self.assertEqual(old_client.writes, [])
+                    self.assertEqual(self.client.writes, [])
+                    # A refused unload must leave the working entry running.
+                    if cycle == 0:
+                        with patch.object(hass.config_entries, "async_unload_platforms",
+                                          new=AsyncMock(return_value=False)):
+                            self.assertFalse(await entrypoint.async_unload_entry(hass, entry))
+                            self.assertTrue(runtime.available)
+                    self.assertTrue(await entrypoint.async_unload_entry(hass, entry))
+                    self.assertFalse(runtime.available)
+                    self.assertIsNone(runtime.client)
+                    self.assertIsNone(runtime.gatt)
+                    self.assertIsNone(runtime._task)
+                finally:
+                    await runtime.stop()
+                    for callback in unload_callbacks:
+                        callback()
+                self.assertEqual(runtime._listeners, set())
+                self.assertEqual(self.client.writes, [])
+                self.assertEqual(self.events[-2:], ["disconnect", "unregister"])
+                entities.clear()
+                unload_callbacks.clear()
+        self.assertEqual(self.events.count("register"), 3)
+        self.assertEqual(self.events.count("unregister"), 3)
+
+    async def test_release_diagnostics_redact_target_address(self):
+        """The download omits the configured MAC and known D-Bus path spellings."""
+        diagnostics = importlib.import_module("berbel_2018_ble.diagnostics")
+        await self.start_session()
+        # Use a fictional address with letters to exercise all four spellings.
+        address = "02:AB:CD:EF:12:34"
+        self.hood.address = address
+        forms = (address, address.lower(), address.replace(":", "_"),
+                 address.lower().replace(":", "_"))
+        self.hood.last_error = " ".join(forms)
+        entry = types.SimpleNamespace(runtime_data=self.hood)
+        result = await diagnostics.async_get_config_entry_diagnostics(None, entry)
+        self.assertEqual(result["last_error"], " ".join(["**REDACTED**"] * 4))
+        for value in forms:
+            self.assertNotIn(value, json.dumps(result))
+        self.assertEqual(result["tx_raw"], self.hood.tx_raw)
+        self.assertEqual(result["cf_raw"], self.hood.cf_raw)
+        self.assertEqual(self.hood.last_error, " ".join(forms))
+        self.assertEqual(self.client.writes, [])
+
     async def test_confirmed_toggle_and_idempotence(self):
         await self.start_session()
         await self.hood.set_effect(False)

@@ -12,7 +12,7 @@ HACS manages updates for the existing repository. No Berbel-specific update enti
 
 1. In HA, go to **Settings → Updates**. Install the Berbel update when offered, after reviewing its release notes.
 2. If the update has not appeared, open HACS → **Berbel 2018 BLE** → three-dot menu → **Update information** to refresh the GitHub metadata.
-3. Use **Redownload** → **Need a different version?** to choose an explicit published release. If you originally downloaded the default branch, choose a release instead. This also lets you roll back to the known-good version.
+3. Use **Redownload** → **Need a different version?** to choose an explicit published release. If you originally downloaded the default branch, choose a published release instead. B07 HACS metadata hides the default-branch choice. This also lets you roll back to the known-good version.
 4. Restart Home Assistant Core after the download. Keep the existing Berbel configuration and entities.
 
 If Berbel is not listed as an installed repository in HACS, first add and download it through HACS using the installation instructions. If the update entity is disabled, enable the HACS-managed update entity for this repository under **Settings → Devices & services → Entities**.
@@ -39,7 +39,7 @@ The HA domain is now `berbel_2018_ble`: it must match the installed directory, a
 
 All light entities retain confirmed on/off control. v0.4.0 exposes brightness mode only when the corresponding dimmer capability is present. The new cooktop (RX `09`, TX bit 3) and ceiling (RX `0d`, TX bit 19) actions use the existing shared connection and command lock. Each request sends at most one toggle when the current state differs from the target; the corresponding TX bit must confirm the new state. An uncertain write is never repeated automatically.
 
-For hardware acceptance, install the candidate release via HACS (or the candidate ZIP) without deleting the existing config entry, restart HA, and test each light on and off individually. Check that the other lights and fan remain unchanged, repeated on/off requests are no-ops, and the physical remote updates HA. If the light labels or capabilities do not match the actual hood, stop and send diagnostics; do not try unverified commands. See ROADMAP.md for the regression checklist.
+For hardware acceptance, install the candidate release via HACS (or the candidate ZIP) without deleting the existing config entry, restart HA, and test each light on and off individually. Check that the other lights and fan remain unchanged, repeated on/off requests are no-ops, and the physical remote updates HA. If the light labels or capabilities do not match the actual hood, stop and send diagnostics; do not try unverified commands. See the [release-readiness checklist](RELEASE_READINESS.md#owner-acceptance-checklist) for upgrade regression.
 
 ## Estimated brightness sliders (v0.4.0; accepted in v0.4.0b5)
 
@@ -129,7 +129,7 @@ Keep the hood in view and the lift area clear. Test each speed separately and wa
 
 ## Debugging
 
-Use the integration entry's three-dot menu → **Enable debug logging**, then reproduce the problem. Disable debug logging to download the logs. The three-dot menu also offers **Download diagnostics**.
+Use the integration entry's three-dot menu → **Enable debug logging**, then reproduce the problem. Disable debug logging to download the logs. The three-dot menu also offers **Download diagnostics**. Before sharing either file, remove MAC addresses (including BlueZ paths), host details, private timestamps or other identifying information. The integration redacts common spellings of the configured hood MAC from the diagnostic last-error field, but debug logs and raw BLE payloads are not guaranteed anonymized.
 
 ### Dimming feedback capture (introduced in v0.4.0b2)
 

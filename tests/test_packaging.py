@@ -28,6 +28,7 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(hacs["name"], manifest["name"])
         self.assertFalse(hacs.get("content_in_root", False))
         self.assertFalse(hacs.get("zip_release", False))
+        self.assertIs(hacs.get("hide_default_branch"), True)
         self.assertEqual(manifest["domain"], PACKAGE.name)
         self.assertRegex(manifest["version"], r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:b[1-9][0-9]*)?$")
         self.assertEqual(manifest["documentation"], REPOSITORY + "#readme")
@@ -95,6 +96,13 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(set(metadata["options"]["step"]["init"]["data"]),
                              {"cooktop_sweep_seconds", "effect_sweep_seconds", "ceiling_sweep_seconds"})
         self.assertIn("OptionsFlowWithReload", (PACKAGE / "config_flow.py").read_text())
+
+    def test_english_translation_matches_strings(self):
+        strings = json.loads((PACKAGE / "strings.json").read_text())
+        english = json.loads((PACKAGE / "translations/en.json").read_text())
+        self.assertEqual(strings, english)
+        self.assertNotIn("beta use only", english["services"]["dim_light"]["description"])
+        self.assertIn("supervising", english["services"]["dim_light"]["description"])
 
     def test_icon_and_readme_links(self):
         png = (PACKAGE / "brand/icon.png").read_bytes()

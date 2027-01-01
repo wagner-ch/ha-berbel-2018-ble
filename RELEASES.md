@@ -7,7 +7,7 @@ HACS provides the Home Assistant update entity and optional prerelease switch. T
 | Beta | `0.4.0b1`, `0.4.0b2`, ... | `v0.4.0b1`, `v0.4.0b2`, ... | Prerelease; never Latest |
 | Stable | `0.4.0` | `v0.4.0` | Non-prerelease; Latest |
 
-Examples show the version format, not a scheduled release. Keep version progression monotonic within each channel. Stable users get stable releases only; testers can opt in to newer prereleases and later receive the final stable version. Do not select the default branch as an installation version for regular users: it may contain merged but untested code.
+Examples show the version format, not a scheduled release. Keep version progression monotonic within each channel. Stable users get stable releases only; testers can opt in to newer prereleases and later receive the final stable version. Do not install the default branch: it may contain merged but untested code. From the B07 candidate HACS metadata hides the default-branch option; use published stable or opt-in beta releases.
 
 ## Existing releases and release-ready candidates
 
@@ -17,7 +17,7 @@ The existing v0.4.0b1 prerelease tag already points to the main commit with mani
 
 B05 proceeds on `feature/b05-lift-control` (PR #7), based on stable v0.4.0. v0.5.0b1 was the passive evidence beta; the owner supplied remote observations and TX frames. The owner accepted v0.5.0b2 supervised lift commands in normal use (both directions, stop, reversal, repeated direction no-op, automatic calibrated endpoint stop). The owner tested v0.5.0b3 native lift buttons using that command path, reported that they work perfectly, and requested stable v0.5.0. PR #7 promotes the accepted b3 implementation with documentation and manifest version changes only. The owner merged PR #7 and published stable v0.5.0. Physical motor/position feedback and lost-link stop remain unverified. Do not retag or overwrite the betas.
 
-B06-A proceeds on `feature/b06-post-run`, based on published v0.5.0. v0.6.0b1 includes the manual post-run button and read-only activity sensor. The owner accepted native post-run in v0.6.0b1: HA activation lights the remote's post-run indicator, and the physical remote updates HA status. PR #8 promotes the accepted implementation to v0.6.0 with documentation and manifest version changes only. Stable publication remains pending the owner's merge and dispatch of the stable workflow from main. Do not retag or replace the beta. The next planned milestone is v1.0.0 release readiness; filter and other optional features are deferred.
+B06-A proceeds on `feature/b06-post-run`, based on published v0.5.0. v0.6.0b1 includes the manual post-run button and read-only activity sensor. The owner accepted native post-run in v0.6.0b1: HA activation lights the remote's post-run indicator, and the physical remote updates HA status. PR #8 promotes the accepted implementation to v0.6.0 with documentation and manifest version changes only. The owner merged PR #8 and published stable v0.6.0; the GitHub release and ZIP were verified. Do not retag or replace the beta. B07 prepares v1.0.0b1 for review and hardware acceptance; see [release readiness](RELEASE_READINESS.md). Filter and other optional features are deferred.
 
 ## Publish future releases
 

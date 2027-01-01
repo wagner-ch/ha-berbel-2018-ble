@@ -1,0 +1,17 @@
+{
+  "domain": "berbel_2018_ble",
+  "name": "Berbel 2018 BLE",
+  "codeowners": [
+    "@wagner-ch"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth"
+  ],
+  "documentation": "https://github.com/wagner-ch/ha-berbel-2018-ble#readme",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/wagner-ch/ha-berbel-2018-ble/issues",
+  "requirements": [],
+  "version": "0.2.1"
+}

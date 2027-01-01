@@ -2,16 +2,16 @@
 
 ## Mission and current baseline
 
-Extend the native Home Assistant custom integration for Berbel 2018 hoods using small, reviewable, independently tested changes. The owner has physically confirmed v0.1.0 operates the effect light from HAOS in a KVM VM using a passed-through local USB Bluetooth adapter.
+Extend the native Home Assistant custom integration for Berbel 2018 hoods using small, reviewable, independently tested changes. The owner physically confirmed v0.1.0 effect-light operation from HAOS in a KVM VM using a passed-through local USB Bluetooth adapter, and reported all v0.2.0 fan acceptance tests succeeded.
 
 Read this file, `PROTOCOL.md`, `ROADMAP.md`, the current source, and relevant tests before changing anything. Treat the protocol as an evidence ledger, not a fully validated vendor specification. Never guess command values or assume a capability present on every hood.
 
 The owner wants native HA integration: no MQTT, no extra bridge or ESP32, no separate daemon, no MAC spoofing. Do not copy the newer physical-remote protocol into this integration.
 
-## Repository layout (0.2.0 candidate)
+## Repository layout (0.2.1 packaging candidate)
 
 ```text
-berbel_2018_ble/
+custom_components/berbel_2018_ble/
   __init__.py          # entry lifecycle; forward platforms, start/stop connection
   config_flow.py       # one hood, MAC and optional local adapter
   const.py             # UUIDs, command constants, timeouts
@@ -24,9 +24,14 @@ berbel_2018_ble/
   manifest.json
   strings.json
   translations/en.json
+  brand/icon.png
+hacs.json
+scripts/build_package.py
+.github/workflows/ci.yml
 tests/
   test_berbel.py       # fake BLE and HA, protocol and connection tests
   test_gatt.py         # fake D-Bus tests
+  test_packaging.py    # offline HACS layout, manifest, icon and README
 README.md
 AGENTS.md
 PROTOCOL.md
@@ -34,7 +39,7 @@ ROADMAP.md
 LOCAL_DEVELOPMENT.md
 ```
 
-The deployed folder is `/config/custom_components/berbel_2018_ble/`. If the owner has reorganised the repository, inspect it and adapt test paths. Do not move files, migrate packaging, or rewrite tests merely because of a layout preference. The GitHub repository is the authoritative development source; task B02-P moves this package into custom_components/berbel_2018_ble/ for HACS distribution after fan acceptance.
+The deployed folder is `/config/custom_components/berbel_2018_ble/`. If the owner has reorganised the repository, inspect it and adapt test paths. Do not move files, migrate packaging, or rewrite tests merely because of a layout preference. The GitHub repository is the authoritative development source. Keep the HACS-ready layout, root hacs.json and stable domain. The manual ZIP is built from committed files and is not the HACS download mechanism.
 
 ## Non-negotiable connection invariants
 
@@ -74,10 +79,12 @@ From the repository root, for the current layout:
 
 ```sh
 python3.12 -m unittest discover -s tests -v
-python3.12 -m compileall -q berbel_2018_ble
+python3.12 -m compileall -q custom_components/berbel_2018_ble scripts
 git diff --check
 git status --short
 ```
+
+For package validation from a committed checkout, run `python3.12 scripts/build_package.py`. CI uploads the resulting ZIP as an artifact; it does not publish releases.
 
 Use a newer compatible interpreter if appropriate. The original archive's 15 standard-library tests pass with fakes and do not require a live HA instance or Bluetooth. Rerun tests, do not assume the count still applies. Preserve the existing fake dependencies; tests should remain offline, deterministic and not contact real hardware. If moving to a HA-specific test harness, do so in its own approved task. Add tests for any new platform and interactions with the common command path. Where a fake cannot validate actual HA API compatibility, say so explicitly.
 
@@ -102,6 +109,6 @@ No credentials in prompts or repository. Never request personal access tokens, r
 
 ## Version gates
 
-- B02-A code/tests belong on the v0.2.0 candidate branch. B02-B is the owner's supervised hardware acceptance, not an instruction to an agent to operate the hood. Keep off (00) and fan levels 1–4 marked provisional until recorded; never send 05. Do not start B02-P until fan acceptance.
-- B02-P is a dedicated packaging/HACS task on its own branch (v0.2.1). GitHub is now available directly; do not invent a GitLab mirror or change the runtime domain/layout outside the approved packaging task. No release tags or automatic deployment without approval.
+- B02-A/B are accepted: owner reports all v0.2.0 tests succeeded. Only the tested hood is confirmed; 05 and additional after-run/configuration semantics remain unverified. Never send 05 without supervised owner-approved investigation.
+- B02-P is a packaging-only v0.2.1 candidate on `feature/repository-installation`. Keep source behavior unchanged. After owner approves merge, verify actual HACS install/update; only then mark it done or begin B03. No release tags, release publication or automatic deployment without approval.
 - In every task, review the actual source and diff, rerun tests, state limitations, then stop. Use the existing command lock and session guard for every control; never bypass using a second Bleak client.

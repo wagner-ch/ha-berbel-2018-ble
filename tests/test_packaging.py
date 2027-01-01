@@ -1,0 +1,48 @@
+"""Offline checks for the HACS repository structure and installation metadata."""
+
+from pathlib import Path
+import json
+import struct
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "custom_components" / "berbel_2018_ble"
+REPOSITORY = "https://github.com/wagner-ch/ha-berbel-2018-ble"
+
+
+class PackagingTests(unittest.TestCase):
+    def test_integration_layout(self):
+        packages = {path.name for path in PACKAGE.parent.iterdir() if path.is_dir() and not path.name.startswith(".")}
+        self.assertEqual(packages, {"berbel_2018_ble"})
+        self.assertFalse((ROOT / "berbel_2018_ble").exists())
+        for name in ("__init__.py", "config_flow.py", "connection.py", "const.py",
+                     "gatt.py", "protocol.py", "fan.py", "light.py", "diagnostics.py",
+                     "strings.json", "translations/en.json", "manifest.json", "brand/icon.png"):
+            with self.subTest(name=name):
+                self.assertTrue((PACKAGE / name).is_file())
+
+    def test_hacs_and_integration_metadata(self):
+        hacs = json.loads((ROOT / "hacs.json").read_text())
+        manifest = json.loads((PACKAGE / "manifest.json").read_text())
+        self.assertEqual(hacs["name"], manifest["name"])
+        self.assertFalse(hacs.get("content_in_root", False))
+        self.assertFalse(hacs.get("zip_release", False))
+        self.assertEqual(manifest["domain"], PACKAGE.name)
+        self.assertRegex(manifest["version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(manifest["documentation"], REPOSITORY + "#readme")
+        self.assertEqual(manifest["issue_tracker"], REPOSITORY + "/issues")
+        self.assertTrue(manifest["codeowners"])
+        self.assertTrue(manifest["config_flow"])
+
+    def test_icon_and_readme_links(self):
+        png = (PACKAGE / "brand/icon.png").read_bytes()
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", png[16:24]), (256, 256))
+        readme = (ROOT / "README.md").read_text()
+        self.assertIn("redirect/hacs_repository/?owner=wagner-ch&repository=ha-berbel-2018-ble&category=integration", readme)
+        self.assertIn("redirect/config_flow_start/?domain=berbel_2018_ble", readme)
+        self.assertIn("/config/custom_components/berbel_2018_ble/manifest.json", readme)
+
+
+if __name__ == "__main__":
+    unittest.main()

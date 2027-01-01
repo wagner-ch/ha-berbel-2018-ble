@@ -1,0 +1,34 @@
+name: Test and package
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run offline tests
+        run: python -m unittest discover -s tests -v
+      - name: Check Python syntax
+        run: python -m compileall -q custom_components/berbel_2018_ble scripts
+      - name: Build and verify manual-install ZIP
+        run: python scripts/build_package.py
+      - name: Upload manual-install package
+        uses: actions/upload-artifact@v4
+        with:
+          name: berbel-2018-ble-package
+          path: dist/*.zip
+          if-no-files-found: error

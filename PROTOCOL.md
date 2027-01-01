@@ -1,6 +1,6 @@
 # Berbel 2018 smartphone BLE protocol
 
-Reverse-engineering notes, not an official protocol specification. Scope: the owner's 2018-generation Berbel hood advertising as `HOOD_PER`, controlled by the original Android app, and verified using a Linux notebook and a native HAOS integration (v0.1.0). The physical remote is reported to be model 751A; that does not make its protocol the same as the smartphone interface.
+Reverse-engineering notes, not an official protocol specification. Scope: the owner's 2018-generation Berbel hood advertising as `HOOD_PER`, controlled by the original Android app, and verified using a Linux notebook and native HAOS integration (v0.1.0 and v0.2.0). The physical remote is reported to be model 751A; that does not make its protocol the same as the smartphone interface.
 
 ## Evidence labels
 
@@ -8,7 +8,7 @@ Reverse-engineering notes, not an official protocol specification. Scope: the ow
 - **Source**: derived from decompiled `Hood.java` and `HoodPeripheralDelegate18.java`, or GATT discovery. Mapping exists, but device action/state may not have been physically tested.
 - **Hypothesis**: interpretation requiring more evidence. Never expose or execute as proven.
 
-Sources: decompiled Android app excerpts supplied by the owner; GATT attribute enumeration; notebook test `berbel-gatt-test3.log` and reported six-toggle result; v0.1.0 source and the owner's confirmation that it works in HAOS. No source APK, private MAC, pairing credentials or unredacted capture is required in the repository. Do not fetch or redistribute proprietary app source merely to implement this protocol.
+Sources: decompiled Android app excerpts supplied by the owner; GATT attribute enumeration; notebook test `berbel-gatt-test3.log` and reported six-toggle result; v0.1.0 source and the owner's confirmation that it works in HAOS; the owner subsequently reported all v0.2.0 acceptance tests succeeded (ordinary fan levels, off, remote feedback and effect-light regression). No individual raw TX captures were supplied with that confirmation. No source APK, private MAC, pairing credentials or unredacted capture is required in the repository. Do not fetch or redistribute proprietary app source merely to implement this protocol.
 
 ## Link and discovery
 
@@ -56,7 +56,7 @@ No `ConNach-` command was needed in the successful notebook and HAOS tests. The 
 
 The Android app consumes the first three bytes, forming an unsigned 24-bit little-endian value. Example live notifications had **four bytes**; preserve the entire payload in diagnostics. Reject fewer than three bytes; do not attach a meaning to extra bytes.
 
-`value = int.from_bytes(payload[:3], "little")`. Bit zero is the LSB of byte zero. Fields below are Source except the confirmed effect bit.
+`value = int.from_bytes(payload[:3], "little")`. Bit zero is the LSB of byte zero. Fields below are Source except the confirmed effect bit and ordinary fan levels (owner's v0.2.0 acceptance).
 
 | Bit(s) | Field | Meaning |
 |---|---|---|
@@ -107,17 +107,17 @@ Observed CF `bf 01 00` decodes to capabilities: effect light, recirculation, cei
 
 ## RX command catalogue (2018)
 
-All values are hexadecimal one-byte payloads, **not** ASCII strings. Only 08 has been physically confirmed to work through this integration at this stage. All other mapped bytes are candidates until tested with the initialized session. Many config commands are intentionally out of scope.
+All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was physically confirmed during v0.1.0; the owner accepted v0.2.0 fan control (00–04). The remaining mapped bytes are candidates until tested with the initialized session. Many config commands are intentionally out of scope.
 
 ### Normal operation
 
 | Hex | Decimal | App command / inferred function | Evidence |
 |---|---:|---|---|
-| 00 | 0 | Default byte for unmatched input; likely fan off | Hypothesis; exact `cmd_off` resource missing |
-| 01 | 1 | `-Luft-1-` (fan level 1) | Source |
-| 02 | 2 | `-Luft-2-` (fan level 2) | Source |
-| 03 | 3 | `-Luft-3-` (fan level 3) | Source |
-| 04 | 4 | `-Luft-4-` (fan level 4) | Source |
+| 00 | 0 | Fan off (default byte for unmatched app input) | Verified by owner acceptance on tested hood; exact `cmd_off` resource missing |
+| 01 | 1 | `-Luft-1-` (fan level 1) | Verified by owner acceptance on tested hood |
+| 02 | 2 | `-Luft-2-` (fan level 2) | Verified by owner acceptance on tested hood |
+| 03 | 3 | `-Luft-3-` (fan level 3) | Verified by owner acceptance on tested hood |
+| 04 | 4 | `-Luft-4-` (fan level 4) | Verified by owner acceptance on tested hood |
 | 05 | 5 | `-Luft-4F` (alternate level 4 / level 5, possibly intensive) | Source; availability/meaning unverified |
 | 06 | 6 | `Nachlauf` (after-run) | Source |
 | 07 | 7 | `AutResSt` (automatic/learning action) | Source, exact semantics unverified |
@@ -156,7 +156,7 @@ No mapping for 1d or 24 in the provided delegate. Unrecognised app strings fall 
 
 ## Open questions / verification work
 
-- Fan levels and off: prove 01–04 set absolute speeds, confirm 00 off (including configured after-run behavior), and investigate 05 specifically. Do not assume the last is a normal selectable speed or that a successful write stops the fan.
+- Fan levels and off: owner accepted 00–04 in v0.2.0. After-run configurations beyond the tested hood and command 05 remain unverified. Do not assume 05 is a normal selectable speed or that a successful write alone stops the fan.
 - Full light actions: observe 09, 0d and TX bits for on/off and independent remote changes. Confirm hardware names with owner.
 - Dimming: no confirmed brightness feedback or absolute brightness setter. Start/stop mapping is not enough to derive a reproducible percentage; direction, cycle, end points, timing, disconnect behavior and any additional notifications need observation. Never expose a fabricated brightness slider.
 - Lift: only directional commands and two movement flags are known. No confirmed stop command, absolute position, limit state or safe behavior on disconnect; investigate via supervised evidence, not blind command probing. Do not model as a position-capable cover until semantics are known.

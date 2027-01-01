@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TEST_ADDRESS = "02:00:00:00:00:01"
 # Avoid executing the HA integration's entry-point when importing its modules.
 package = types.ModuleType("berbel_2018_ble")
-package.__path__ = [str(ROOT / "berbel_2018_ble")]
+package.__path__ = [str(ROOT / "custom_components" / "berbel_2018_ble")]
 sys.modules["berbel_2018_ble"] = package
 
 
@@ -85,7 +85,7 @@ light = importlib.import_module("berbel_2018_ble.light")
 
 class ProtocolTests(unittest.TestCase):
     def test_domain_and_folder_match(self):
-        manifest = json.loads((ROOT / const.DOMAIN / "manifest.json").read_text())
+        manifest = json.loads((ROOT / "custom_components" / const.DOMAIN / "manifest.json").read_text())
         self.assertEqual(const.DOMAIN, "berbel_2018_ble")
         self.assertEqual(manifest["domain"], const.DOMAIN)
         self.assertEqual(const.DEFAULT_ADDRESS, "")

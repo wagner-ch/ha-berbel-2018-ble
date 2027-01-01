@@ -9,7 +9,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 # Use a separate package so these tests do not alter the connection test's stubs.
 package = types.ModuleType("gatt_test_package")
-package.__path__ = [str(ROOT / "berbel")]
+package.__path__ = [str(ROOT / "berbel_2018_ble")]
 sys.modules[package.__name__] = package
 
 
@@ -74,7 +74,7 @@ with patch.dict(sys.modules, {
                                 method=lambda **kwargs: lambda f: f),
 }):
     spec = importlib.util.spec_from_file_location(
-        "gatt_test_package.gatt", ROOT / "berbel" / "gatt.py"
+        "gatt_test_package.gatt", ROOT / "berbel_2018_ble" / "gatt.py"
     )
     gatt = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gatt)

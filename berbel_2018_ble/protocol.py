@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 import re
 
+from .const import FAN_SPEED_COUNT
+
 
 @dataclass(frozen=True)
 class HoodState:
@@ -73,3 +75,17 @@ def local_adapter_path(details: object, address: str) -> str | None:
     if not match or match[2].replace("_", ":").upper() != address.upper():
         return None
     return match[1]
+
+
+def percentage_to_fan_level(percentage: int) -> int:
+    """Map HA percentage to ordinary levels, rounding nonzero values up."""
+    if type(percentage) is not int or not 0 <= percentage <= 100:
+        raise ValueError("Fan percentage must be an integer between 0 and 100")
+    return (percentage * FAN_SPEED_COUNT + 99) // 100
+
+
+def fan_level_to_percentage(level: int | None) -> int | None:
+    """Level 5 is only monitored; display it as saturated 100%."""
+    if level is None or level not in range(6):
+        return None
+    return min(level, FAN_SPEED_COUNT) * 100 // FAN_SPEED_COUNT

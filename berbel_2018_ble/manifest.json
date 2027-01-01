@@ -1,9 +1,11 @@
 {
-  "domain": "berbel",
+  "domain": "berbel_2018_ble",
   "name": "Berbel 2018 BLE",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "config_flow": true,
-  "dependencies": ["bluetooth"],
+  "dependencies": [
+    "bluetooth"
+  ],
   "iot_class": "local_push",
   "integration_type": "device",
   "requirements": [],

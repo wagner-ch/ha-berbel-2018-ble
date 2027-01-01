@@ -1,6 +1,6 @@
 # Incremental development roadmap
 
-Current baseline: **v0.5.0 release-ready, owner accepted the v0.5.0b3 lift controls; v0.4.0 is the latest published stable until owner release** (v0.3.0 is the preceding stable release; v0.2.1 HACS installation and v0.2.0 fan/effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
+Current baseline: **v0.5.0 published stable, owner accepted the v0.5.0b3 lift controls** (v0.4.0 is the preceding stable release; v0.3.0 light acceptance, v0.2.1 HACS installation and v0.2.0 fan/effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
 
 | Task | Target | Status | Outcome |
 |---|---|---|---|
@@ -9,8 +9,8 @@ Current baseline: **v0.5.0 release-ready, owner accepted the v0.5.0b3 lift contr
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
 | B04 | v0.4.0 | Done; owner accepted v0.4.0b5; v0.4.0 published | Three dimmable lights |
-| B05 | v0.5.0 | Done; owner accepted v0.5.0b3; stable v0.5.0 ready for merge and release | Lift |
-| B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
+| B05 | v0.5.0 | Done; owner accepted v0.5.0b3; v0.5.0 merged and published | Lift |
+| B06 | v0.6.0 | B06-A beta pending hardware test; B06-B planned | Manual post-run, read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
 
 Version numbers are targets, not automatic tag instructions. B04/B05 may expose more limited controls or be delayed if the protocol cannot support the desired semantics. Do not mark done solely because code compiles.
@@ -177,7 +177,7 @@ Record per-light observations (including lack of change):
 
 ## B05 — Lift (evidence and human supervision first)
 
-Target v0.5.0. Branch `feature/b05-lift-control`, based on published v0.4.0. B05 is complete for normal operation on the tested hood; release promotion pending owner merge and publication.
+Target v0.5.0. Branch `feature/b05-lift-control`, based on published v0.4.0. B05 is complete for normal operation on the tested hood; owner merged PR #7 and published v0.5.0.
 
 ### B05-A — Owner observations and passive verification (v0.5.0b1)
 
@@ -197,7 +197,17 @@ Add Lift up / Lift down / Lift stop buttons to the existing device, created once
 
 ## B06 — Additional features
 
-First add read-only filter saturation diagnostics/binary sensors using TX bits 4 and 11. Owner verifies semantics with app or actual indicated state. Then optionally after-run and recirculation, separately and only when control semantics are established; do not conflate active trailing with power off. Maintenance resets, factory reset, configuration curve/lift changes and auto learning are explicitly excluded unless specifically requested and verified. Add capabilities only when evidence supports them.
+### B06-A — Manual post-run (v0.6.0b1)
+
+Branch `feature/b06-post-run`, based on published v0.5.0. The owner prioritized manual post-run. Source resources confirm RX 06 and passive logs verify TX bit 5, fan level 1 during the timer and automatic off after approximately 10 minutes. No fixed timer or remaining time is established. CF bit 6 is automatic post-run configuration, not manual support. See PROTOCOL.md B06.
+
+Add Start post-run button (only on a ready session with ordinary level 1–4 and inactive post-run) and Post-run active binary sensor (current confirmed TX bit, independent of fan level and activation source). Read latest state under the shared lock, send once and confirm via fresh TX, no retry. Already-active requests are no-ops; no writes when fan is off or unknown. Preserve normal fan, light, dimming and lift controls. No configuration writes, timer emulation or guessed cancel command.
+
+**Owner acceptance:** Start a running fan at level 1, press the new button, confirm the fan stays on and binary sensor becomes active, then allow native timer to expire; fan reports off and sensor clears. Repeat with another ordinary speed, and use the physical remote to verify status updates without HA writes. Confirm existing controls still work. Compare Connect 2.0 on/off behavior with the integration enabled vs disabled, with the original app closed; collect current CF diagnostics and TX without altering config. Do not experiment with learning/reset/config bytes.
+
+### B06-B — Filter status and optional modes (planned)
+
+Add read-only filter saturation diagnostics/binary sensors using TX bits 4 and 11. Owner verifies semantics with app or actual indicated state. Then optionally recirculation, separately and only when control semantics are established; do not conflate active trailing with power off. Maintenance resets, factory reset, configuration curve/lift changes and auto learning are explicitly excluded unless specifically requested and verified. Add capabilities only when evidence supports them.
 
 ## B07 — Release readiness
 

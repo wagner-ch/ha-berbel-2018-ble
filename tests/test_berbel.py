@@ -81,6 +81,7 @@ class ColorMode:
 fake_module("homeassistant.components.fan", FanEntity=FakeEntity, FanEntityFeature=FanEntityFeature)
 fake_module("homeassistant.components.light", LightEntity=FakeEntity, ColorMode=ColorMode, ATTR_BRIGHTNESS="brightness")
 fake_module("homeassistant.components.button", ButtonEntity=FakeEntity)
+fake_module("homeassistant.components.binary_sensor", BinarySensorEntity=FakeEntity)
 fake_module("homeassistant.helpers")
 fake_module("homeassistant.helpers.device_registry", DeviceInfo=dict)
 fake_module("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
@@ -93,6 +94,7 @@ package.BerbelConfigEntry = object
 fan = importlib.import_module("berbel_2018_ble.fan")
 light = importlib.import_module("berbel_2018_ble.light")
 button = importlib.import_module("berbel_2018_ble.button")
+binary_sensor = importlib.import_module("berbel_2018_ble.binary_sensor")
 brightness = importlib.import_module("berbel_2018_ble.brightness")
 
 
@@ -366,6 +368,10 @@ class FakeClient:
                 selected = 0 if current == requested else requested
                 tx[0] = (tx[0] & 0x7f) | ((selected & 1) << 7)
                 tx[1] = (tx[1] & 0xfe) | ((selected >> 1) & 1)
+                self.emit(const.TX_UUID, tx.hex())
+            elif data == b"\x06":
+                tx = self.tx[:]
+                tx[0] |= 0x20
                 self.emit(const.TX_UUID, tx.hex())
             elif data in const.FAN_COMMANDS:
                 self.set_level(const.FAN_COMMANDS.index(data))
@@ -1059,23 +1065,24 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         # Keep the original dim-only assertions with lift capability absent.
         self.client.initial_cf = "b7 01 00"
         await self.start_session()
-        self.assertEqual({entity._channel for entity in added}, set(const.LightChannel))
-        self.assertEqual(len(added), 3)
-        for entity in added:
+        dims = [entity for entity in added if isinstance(entity, button.BerbelDimButton)]
+        self.assertEqual({entity._channel for entity in dims}, set(const.LightChannel))
+        self.assertEqual(len(added), 4)
+        for entity in dims:
             self.assertEqual(entity._attr_unique_id, f"{TEST_ADDRESS}_{entity._channel.value}_dim")
             self.assertEqual(entity._attr_device_info["identifiers"], {(const.DOMAIN, TEST_ADDRESS)})
             self.assertEqual(entity._attr_translation_key, "dim_" + entity._channel.value)
-        effect = next(e for e in added if e._channel is const.LightChannel.EFFECT)
+        effect = next(e for e in dims if e._channel is const.LightChannel.EFFECT)
         self.assertFalse(effect.available)  # Effect light initially off.
         await effect.async_added_to_hass()
         self.client.emit(const.TX_UUID, "08 82 08 00")
         self.assertTrue(effect.available)
         self.assertEqual(effect.updates, 1)
         self.client.emit(const.CF_UUID, "b7 01 00")
-        self.assertEqual(len(added), 3)
+        self.assertEqual(len(added), 4)
         self.client.emit(const.CF_UUID, "87 01 00")
         self.assertFalse(effect.available)
-        self.assertEqual(len(added), 3)
+        self.assertEqual(len(added), 4)
         effect.remove_listener()
         updates = effect.updates
         self.client.emit(const.CF_UUID, "b7 01 00")
@@ -1090,13 +1097,14 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         entry, unload = self._button_entry()
         added = []
         await button.async_setup_entry(None, entry, added.extend)
-        self.assertEqual(added, [])
+        self.assertEqual(len(added), 1)
+        self.assertIsInstance(added[0], button.BerbelPostRunButton)
         self.client.emit(const.CF_UUID, "11 00 00")
-        self.assertEqual([e._channel for e in added], [const.LightChannel.COOKTOP])
+        self.assertEqual([e._channel for e in added if isinstance(e, button.BerbelDimButton)], [const.LightChannel.COOKTOP])
         for cleanup in unload:
             cleanup()
         self.client.emit(const.CF_UUID, "bf 01 00")
-        self.assertEqual(len(added), 1)
+        self.assertEqual(len(added), 2)
         self.assertEqual(self.client.writes, [])
 
     async def test_lift_buttons_discovery_lifecycle_and_stable_ids(self):
@@ -1106,14 +1114,15 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         await button.async_setup_entry(None, entry, added.extend)
         self.assertEqual(added, [])
         await self.start_session()
-        self.assertEqual(len(added), 3)
-        self.assertTrue(all(isinstance(e, button.BerbelDimButton) for e in added))
+        self.assertEqual(len(added), 4)
+        self.assertEqual(len([e for e in added if isinstance(e, button.BerbelDimButton)]), 3)
+        self.assertEqual(len([e for e in added if isinstance(e, button.BerbelPostRunButton)]), 1)
         # The discovery listener must stay alive even after all dim buttons
         # have been created, so a later valid lift capability is handled.
         self.client.emit(const.CF_UUID, "bf 01 00")
         lifts = {e._command: e for e in added if isinstance(e, button.BerbelLiftButton)}
         self.assertEqual(set(lifts), set(const.LiftCommand))
-        self.assertEqual(len(added), 6)
+        self.assertEqual(len(added), 7)
         for command, entity in lifts.items():
             self.assertEqual(entity._attr_unique_id, f"{TEST_ADDRESS}_lift_{command.value}")
             self.assertEqual(entity._attr_translation_key, "lift_" + command.value)
@@ -1129,7 +1138,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not e.available for e in lifts.values()))
         self.client.emit(const.CF_UUID, "bf 01 00")
         self.assertTrue(all(e.available for e in lifts.values()))
-        self.assertEqual(len(added), 6)
+        self.assertEqual(len(added), 7)
         for entity in lifts.values():
             entity.remove_listener()
         updates = [e.updates for e in lifts.values()]
@@ -1144,10 +1153,10 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         added = []
         await self.start_session()
         await button.async_setup_entry(None, entry, added.extend)
-        self.assertEqual(len(added), 6)
+        self.assertEqual(len(added), 7)
         self.assertEqual(len([e for e in added if isinstance(e, button.BerbelLiftButton)]), 3)
         self.client.emit(const.CF_UUID, "bf 01 00")
-        self.assertEqual(len(added), 6)
+        self.assertEqual(len(added), 7)
         for cleanup in unload:
             cleanup()
         self.assertEqual(self.client.writes, [])
@@ -1220,6 +1229,136 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(FakeHAError, "reload"):
             await self.hood.test_lift_command(const.LiftCommand.UP)
         self.assertEqual(self.client.writes, [])
+
+    async def test_post_run_entities_manual_log_and_remote_feedback(self):
+        entry, unload = self._button_entry()
+        added, sensors = [], []
+        await button.async_setup_entry(None, entry, added.extend)
+        await binary_sensor.async_setup_entry(None, entry, sensors.extend)
+        self.assertEqual(len(sensors), 1)
+        sensor = sensors[0]
+        self.assertFalse(sensor.available)
+        self.assertIsNone(sensor.is_on)
+        self.assertEqual(added, [])
+        await self.start_session()
+        post = next(e for e in added if isinstance(e, button.BerbelPostRunButton))
+        self.assertEqual(post._attr_unique_id, f"{TEST_ADDRESS}_start_post_run")
+        self.assertEqual(sensor._attr_unique_id, f"{TEST_ADDRESS}_post_run_active")
+        for entity in (post, sensor):
+            self.assertEqual(entity._attr_device_info["identifiers"], {(const.DOMAIN, TEST_ADDRESS)})
+            await entity.async_added_to_hass()
+        self.assertFalse(self.hood.config["auto_trailing"])
+        self.assertTrue(post.available)
+        for frame, level, active in (
+            ("09 82 08 00", 1, False),
+            ("29 82 08 00", 1, True),
+            ("08 82 08 00", 0, False),
+            ("0b 80 00 00", 3, False),
+        ):
+            self.client.emit(const.TX_UUID, frame)
+            self.assertEqual(self.hood.state.fan_level, level)
+            self.assertEqual(sensor.is_on, active)
+            self.assertEqual(post.available, level > 0 and not active)
+        self.assertEqual(sensor.updates, 4)
+        self.assertEqual(post.updates, 4)
+        # Unknown fan level doesn't invalidate an independent TX flag.
+        self.client.emit(const.TX_UUID, "2f 80 00 00")
+        self.assertTrue(sensor.is_on)
+        self.assertFalse(post.available)
+        # A CF update changing auto-trailing configuration creates no extra button.
+        self.client.emit(const.CF_UUID, "ff 01 00")
+        self.assertEqual(len([e for e in added if isinstance(e, button.BerbelPostRunButton)]), 1)
+        for entity in (post, sensor):
+            entity.remove_listener()
+        snapshots = (post.updates, sensor.updates)
+        self.client.emit(const.TX_UUID, "00 80 00 00")
+        self.assertEqual((post.updates, sensor.updates), snapshots)
+        self.hood._invalidate()
+        self.assertFalse(sensor.available)
+        self.assertIsNone(sensor.is_on)
+        self.assertFalse(post.available)
+        for cleanup in unload:
+            cleanup()
+        self.assertEqual(self.client.writes, [])
+
+    async def test_post_run_start_exact_byte_and_idempotence(self):
+        await self.start_session()
+        entry, _ = self._button_entry()
+        post = button.BerbelPostRunButton(entry)
+        sensor = binary_sensor.BerbelPostRunActive(self.hood)
+        self.client.emit(const.TX_UUID, "09 82 08 00")
+        initial = self.hood.state
+        await post.async_press()
+        self.assertTrue(sensor.is_on)
+        self.assertFalse(post.available)
+        self.assertEqual(self.hood.state.fan_level, initial.fan_level)
+        self.assertEqual(self.hood.state.cooktop, initial.cooktop)
+        await post.async_press()
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x06", False)])
+        self.client.emit(const.TX_UUID, "08 82 08 00")
+        self.assertFalse(sensor.is_on)
+        self.assertFalse(post.available)
+        self.assertEqual(len(self.client.writes), 1)
+
+    async def test_post_run_reject_off_unknown_intensive_and_unready(self):
+        with self.assertRaisesRegex(FakeHAError, "not initialized"):
+            await self.hood.start_post_run()
+        await self.start_session()
+        for frame in ("08 82 08 00", "0e 82 08 00", "0d 82 08 00"):
+            self.client.emit(const.TX_UUID, frame)
+            self.assertFalse(self.hood.post_run_button_available)
+            with self.assertRaisesRegex(FakeHAError, "running fan"):
+                await self.hood.start_post_run()
+        self.assertEqual(self.client.writes, [])
+
+    async def test_post_run_rechecks_after_lock_remote_activation_or_off(self):
+        await self.start_session()
+        for frame in ("29 82 08 00", "08 82 08 00"):
+            self.client.emit(const.TX_UUID, "09 82 08 00")
+            async with self.hood._command_lock:
+                pending = asyncio.create_task(self.hood.start_post_run())
+                await checkpoint()
+                self.client.emit(const.TX_UUID, frame)
+                self.assertEqual(self.client.writes, [])
+            if frame.startswith("29"):
+                await pending
+            else:
+                with self.assertRaisesRegex(FakeHAError, "running fan"):
+                    await pending
+            self.assertEqual(self.client.writes, [])
+
+    async def test_post_run_requires_fresh_matching_tx_and_serializes(self):
+        await self.start_session()
+        self.client.confirm_writes = False
+        with patch.object(connection, "CONFIRM_TIMEOUT", 1):
+            task = asyncio.create_task(self.hood.start_post_run())
+            await checkpoint()
+            self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x06", False)])
+            second = asyncio.create_task(self.hood.start_post_run())
+            self.hood._notification(self.client, "TX", bytearray.fromhex("29"))
+            self.client.emit(const.CF_UUID, "ff 01 00")
+            self.client.emit(const.TX_UUID, "09 82 08 00")
+            await checkpoint()
+            self.assertFalse(task.done())
+            self.assertFalse(second.done())
+            self.assertFalse(self.hood.state.trailing)
+            self.client.emit(const.TX_UUID, "29 82 08 00")
+            await asyncio.gather(task, second)
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x06", False)])
+        self.assertTrue(self.hood.state.trailing)
+
+    async def test_post_run_unconfirmed_invalidates_without_resend(self):
+        session = await self.start_session()
+        self.client.confirm_writes = False
+        with self.assertRaisesRegex(FakeHAError, "not confirmed"):
+            await self.hood.start_post_run()
+        self.assertFalse(self.hood.available)
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x06", False)])
+        await session
+        self.client = FakeClient(events=self.events)
+        await self.start_session()
+        self.assertEqual(self.client.writes, [])
+        self.assertFalse(self.hood.state.trailing)
 
     async def test_dim_button_press_default_and_no_optimistic_state(self):
         await self.start_session()

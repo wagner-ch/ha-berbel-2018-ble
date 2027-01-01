@@ -17,7 +17,7 @@ class PackagingTests(unittest.TestCase):
         self.assertFalse((ROOT / "berbel_2018_ble").exists())
         for name in ("__init__.py", "config_flow.py", "connection.py", "const.py",
                      "gatt.py", "protocol.py", "fan.py", "light.py", "button.py", "diagnostics.py",
-                     "dimming_probe.py", "brightness.py", "services.py", "services.yaml",
+                     "dimming_probe.py", "brightness.py", "services.py", "services.yaml", "binary_sensor.py",
                      "strings.json", "translations/en.json", "manifest.json", "brand/icon.png"):
             with self.subTest(name=name):
                 self.assertTrue((PACKAGE / name).is_file())
@@ -81,6 +81,13 @@ class PackagingTests(unittest.TestCase):
             metadata = json.loads((PACKAGE / path).read_text())["entity"]["button"]
             for command in ("up", "down", "stop"):
                 self.assertEqual(metadata["lift_" + command]["name"], "Lift " + command)
+
+    def test_post_run_entity_metadata(self):
+        for path in ("strings.json", "translations/en.json"):
+            metadata = json.loads((PACKAGE / path).read_text())["entity"]
+            self.assertEqual(metadata["button"]["start_post_run"]["name"], "Start post-run")
+            self.assertEqual(metadata["binary_sensor"]["post_run_active"]["name"], "Post-run active")
+        self.assertIn("Platform.BINARY_SENSOR", (PACKAGE / "__init__.py").read_text())
 
     def test_brightness_calibration_metadata(self):
         for path in ("strings.json", "translations/en.json"):

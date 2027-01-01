@@ -89,6 +89,14 @@
       },
       "lift_stop": {
         "name": "Lift stop"
+      },
+      "start_post_run": {
+        "name": "Start post-run"
+      }
+    },
+    "binary_sensor": {
+      "post_run_active": {
+        "name": "Post-run active"
       }
     }
   },

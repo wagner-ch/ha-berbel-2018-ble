@@ -137,7 +137,7 @@ Allowed lights: `cooktop`, `effect`, `ceiling`. Duration: **1, 2, 3, 4, 5, 6, 7 
 
 The hood device exposes three additional buttons when its initialized configuration reports lift support: **Lift up**, **Lift down** and **Lift stop**. These use the same BLE command path as the v0.5.0b2 supervised test action, which the owner successfully tested in both directions. The hood slows automatically approximately 5–10 cm before its calibrated upper or lower endpoint and stops autonomously. Repeated same-direction HA requests are no-ops; opposite-direction requests reverse travel. Stop clears the currently selected direction. There is no software travel timer. The owner reported that the native lift buttons work perfectly in v0.5.0b3; v0.5.0 uses the same implementation.
 
-On a fully equipped hood, the three new buttons bring the total to ten entities (fan, three lights, three Dim buttons, three Lift buttons). **There is no cover slider or motor-motion/position sensor.** TX reports the selected direction, not actual motion; the down selection can remain set after the hood has reached its limit. Stop is available when a known direction is selected and can clear the latch even at an endpoint. Without a selected direction, reserved state, missing capability, disconnected/uninitialized session or uncertain delivery, there is no safe guessed stop command.
+On a fully equipped hood, v0.5.0 has ten entities (fan, three lights, three Dim buttons, three Lift buttons); v0.6.0b1 adds two post-run entities. **There is no cover slider or motor-motion/position sensor.** TX reports the selected direction, not actual motion; the down selection can remain set after the hood has reached its limit. Stop is available when a known direction is selected and can clear the latch even at an endpoint. Without a selected direction, reserved state, missing capability, disconnected/uninitialized session or uncertain delivery, there is no safe guessed stop command.
 
 Keep the hood in view, travel area clear and physical remote at hand. **Do not automate lift movements or rely on HA as an emergency stop.** A busy request is rejected instead of queued, and a lost link can prevent stop. If a command fails or the hood behaves unexpectedly, use the physical remote as needed, check the hood and reload before testing again. No automatic movement, stop or resend is issued at startup, reconnect or unload.
 
@@ -159,6 +159,16 @@ data:
 ```
 
 Allowed commands: `up`, `down`, `stop`. The action and buttons share all command checks and recovery behavior. Matching TX confirms direction selection only, not physical movement or stop.
+
+## Manual post-run (v0.6.0b1 beta)
+
+Two new entities appear on the existing device: **Start post-run** (button) and **Post-run active** (binary sensor). Start an ordinary fan level (1–4), then press the button. The hood's own timer continues operation and turns the fan off; the owner measured approximately 10 minutes at level 1 with the physical remote. No timer is simulated in HA and no fixed duration or remaining time is promised. The button is unavailable when the fan is off, its level is unknown/outside 1–4, post-run is already active or the session is not ready. An already-active request is a no-op. The sensor follows TX whether the timer was activated via HA, the remote or automation, provided the hood reports its flag.
+
+Manual post-run has no separate presence bit in the app-derived CF layout; the automatic post-run setting is not used as a gate. The beta sends only RX 06 with the existing notification confirmation path, pending owner acceptance of BLE activation. No command is sent to change speed, cancel the timer, alter automatic settings or learn a cooktop; no automatic retry after uncertain delivery.
+
+Test fan level 1 first, press Start post-run, confirm active status and physical operation, and wait for the hood to stop by itself. Verify the sensor clears and fan reports off. Repeat at another ordinary speed and check remote-initiated activation. Keep normal remote controls available and verify existing entities work as before. If there is a discrepancy, return debug logs and diagnostics; do not retry an uncertain write.
+
+If Connect 2.0 starts the fan on cooking but fails to enter post-run on cooktop off, download current integration diagnostics (CF `auto_trailing` and `automatic`) and compare normal operation with the Berbel HA integration disabled and Android app closed. The issue's cause is not established; do not send configuration/reset commands to investigate.
 
 ## Fan control and regression testing
 

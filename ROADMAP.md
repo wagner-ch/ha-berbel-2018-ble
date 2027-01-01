@@ -1,12 +1,12 @@
 # Incremental development roadmap
 
-Current baseline: **v0.1.0, hardware confirmed by owner** (initialization + effect light). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
+Current baseline: **v0.2.0, hardware acceptance confirmed by owner** (initialization, effect light and ordinary fan control). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
 
 | Task | Target | Status | Outcome |
 |---|---|---|---|
 | B01 | v0.1.0 | Done | Native GATT handshake; effect light |
-| B02 | v0.2.0 | Candidate; hardware acceptance pending | Fan on/off and ordinary speed control |
-| B02-P | v0.2.1 | Next after B02 | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
+| B02 | v0.2.0 | Done; owner reports all tests succeeded | Fan on/off and ordinary speed control |
+| B02-P | v0.2.1 | Packaging candidate; HACS acceptance pending | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Planned | Cooktop and ceiling lights |
 | B04 | v0.4.0 | Blocked on protocol evidence | Three dimmable lights |
 | B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
@@ -21,7 +21,7 @@ Version numbers are targets, not automatic tag instructions. B04/B05 may expose 
 - 15 original unit tests pass; owner reports installation worked on HAOS. Retain all behaviors.
 - Owner should commit the source as delivered and tag `v0.1.0` before subsequent work. Save the original working archive for rollback.
 
-## B02 — Fan control (0.2.0 candidate)
+## B02 — Fan control (0.2.0, accepted)
 
 The owner requested a separate integration domain to avoid collision with newer Berbel hoods: `berbel_2018_ble` is the permanent domain and installed directory (HA domains use underscores). The candidate corrects all folder/domain/test references. The original `berbel` test needs one-time setup as a new integration; existing config entries are not auto-migrated. Review README before upgrading. No unrelated integration should be removed.
 
@@ -41,7 +41,9 @@ Branch: `release/0.2.0`.
 
 **Automated acceptance:** existing tests still pass. New tests include exact bytes with response=False; all mapping boundaries; idempotence; unknown fan level; no command before init; same-device identity and power/percentage semantics; command serialization against effect light; unrelated TX doesn't confirm; malformed packets ignored; timeout, disconnect and cancellation don't resend; physical/remote TX drives observed state; no effect regressions. Use fakes, not hardware. If HA entity behavior cannot be validated with existing tests, say so and add focused tests with minimal stubs or ask for approval to add a HA test harness.
 
-### B02-B — Owner hardware acceptance (before merge)
+### B02-B — Owner hardware acceptance (done)
+
+Owner reported that all tests succeeded before requesting B02-P. This records the overall acceptance, not raw TX captures or behavior with other hood configurations. The checklist below is retained for regression testing.
 
 Deploy only the reviewed test branch to HAOS after saving the known-good component directory. Close other smartphone clients if necessary. Keep the physical hood in view and lift area clear. Test normal fan levels individually, wait for confirmed TX after each request.
 
@@ -64,7 +66,7 @@ If any action fails, stop and capture diagnostics; do not send escalating guesse
 
 Proposed branch: `feature/repository-installation`. Target release: v0.2.1.
 
-### B02-P-A — Package preparation
+### B02-P-A — Package preparation (candidate)
 
 1. Move the package to `custom_components/berbel_2018_ble/` using Git moves; update test paths, agent docs and README. Keep domain `berbel_2018_ble`. One integration per repo; all runtime files including translations go in this folder.
 2. Check current HACS integration requirements at https://www.hacs.xyz/docs/publish/integration/ and https://www.hacs.xyz/docs/publish/start/. Add root `hacs.json`, required manifest documentation/issue tracker URLs and owner-approved codeowners. Keep the MAC default blank and use only original/authorized brand assets if needed. Avoid inventing minimum HA version or requirements.
@@ -84,7 +86,11 @@ Proposed branch: `feature/repository-installation`. Target release: v0.2.1.
    No default-store submission needed at this stage. Manual installation may use the release ZIP; document backup and upgrade without deleting config entries of the new domain.
 5. Tests: existing tests pass after move and ZIP has correct runtime path/version; owner validates HACS repository recognition, fresh install, setup and update, preserving existing new-domain IDs/config and effect/fan behavior. No release tag, merge, or deployment without approval.
 
-**Prompt after B02-B is accepted:**
+**Candidate result:** The v0.2.1 packaging branch uses normal HACS repository-tree downloads (no ZIP-release flag); the CI workflow builds a separate versioned ZIP for manual installation. HACS registration normally uses the default branch; it must contain the new layout before the README installation button can be tested there. A versioned GitHub release may be published only after owner approval. The existing v0.1.0 prerelease is obsolete for HACS. No minimum HA version is asserted without evidence. The repository has an original generic icon, not vendor branding. Default-catalogue submission is outside this task.
+
+**B02-P-B — Owner installation acceptance:** First inspect the branch and CI ZIP; when the owner approves merging, test adding the custom repository, downloading the packaged version, restarting and configuring (fresh installation) or retaining the existing entry (upgrade). Confirm unique IDs and fan/effect behavior remain unchanged. Mark B02-P done only after this check.
+
+**Historical prompt after B02-B acceptance:**
 
 > Implement only B02-P-A from ROADMAP.md on a new packaging branch. Preserve existing behavior and IDs. Prepare HACS-compatible layout, metadata, GitHub Actions tests/ZIP validation and README buttons. Run tests and validate packaging. Publish a candidate branch/draft PR only when authorized; stop before release, merge, deploy or B03.
 

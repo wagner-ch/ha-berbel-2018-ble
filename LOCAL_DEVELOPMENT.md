@@ -11,10 +11,10 @@ git clone git@github.com:wagner-ch/ha-berbel-2018-ble.git
 cd ha-berbel-2018-ble
 ```
 
-The repository already has the source and guidance. The candidate package is `berbel_2018_ble/`. Keep the original working source/tag locally; do not create or move release tags without approval. The following commands illustrate a new baseline only and are not needed for this existing repository:
+The repository already has the source and guidance. The package is `custom_components/berbel_2018_ble/` (HACS-compatible layout). Keep the original working source/tag locally; do not create or move release tags without approval. The following commands illustrate a new baseline only and are not needed for this existing repository:
 
 ```bash
-git add berbel_2018_ble tests README.md
+git add custom_components/berbel_2018_ble tests README.md
 git commit -m "Initial working Berbel 2018 BLE integration"
 git tag v0.1.0
 ```
@@ -117,7 +117,9 @@ From the repository root with a clean working tree:
 ```bash
 python3.12 -m unittest discover -s tests -v
 git status --short
-git switch release/0.2.0  # if already created; fetch first if needed
+git switch main
+git pull --ff-only
+# Create a task branch for the next explicitly approved ROADMAP item.
 ```
 
 The original archive has 15 passing fake-BLE/D-Bus tests. No actual Bluetooth is involved. If the baseline fails on your system, resolve it before asking the local model to change code.
@@ -140,13 +142,13 @@ aider \
 
 Both main and weak models are explicitly local. Avoid cloud tags and cloud model fallbacks. If you have global Aider configuration for other providers, check `/settings` after launch to make sure model selections are local. Disable any optional analytics if desired through Aider's configuration/interactive choice. No API key is required for the default local Ollama endpoint.
 
-For the first task, paste the **First task prompt** at the bottom of ROADMAP.md. It requires a plan before edits. In Aider, you can optionally use `/ask` to discuss the plan without modifying files; then use `/code` to switch to coding.
+For a new task, use the current authorized task in ROADMAP.md. The fan prompt is historical. It requires a plan before edits. In Aider, you can optionally use `/ask` to discuss the plan without modifying files; then use `/code` to switch to coding.
 
 To give the model focused file context when implementing, use:
 
 ```text
-/add berbel_2018_ble/const.py berbel_2018_ble/connection.py berbel_2018_ble/__init__.py tests/test_berbel.py
-/read berbel_2018_ble/protocol.py berbel_2018_ble/light.py
+/add custom_components/berbel_2018_ble/const.py custom_components/berbel_2018_ble/connection.py custom_components/berbel_2018_ble/__init__.py tests/test_berbel.py
+/read custom_components/berbel_2018_ble/protocol.py custom_components/berbel_2018_ble/light.py
 ```
 
 Approve adding new fan/test files when needed. If it needs to change a read-only file for a specific reason, explicitly approve that file. Keep gatt.py and unrelated code read-only unless genuinely needed. Do not indiscriminately add the whole history, captures, or HA installation.
@@ -161,15 +163,15 @@ git diff --stat
 git diff
 git diff --check
 python3.12 -m unittest discover -s tests -v
-python3.12 -m compileall -q berbel_2018_ble
+python3.12 -m compileall -q custom_components/berbel_2018_ble scripts
 ```
 
 Untracked new files do not appear in plain git diff; inspect them too before staging. Confirm the agent has not removed GATT registration, sent a startup command, added fallback guesses, modified unrelated protocols or weakened tests. Have ChatGPT review the diff if it is large, unclear, or changes the shared connection. If needed, send a small redacted diff or the relevant tests and protocol excerpt; no need to re-upload the entire conversation.
 
-Once you approve the code, stage reviewed files, commit and push the feature branch through Git:
+Once you approve the code, stage reviewed files, commit and push the feature branch through Git (historical fan task example; use the actual approved branch for future tasks):
 
 ```bash
-git add berbel_2018_ble tests README.md
+git add custom_components/berbel_2018_ble tests README.md
 git diff --cached --check
 git diff --cached
 git commit -m "Add provisional notification-confirmed fan control"

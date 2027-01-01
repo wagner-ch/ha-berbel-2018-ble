@@ -1,39 +1,65 @@
-# Berbel 2018 BLE — Home Assistant custom integration 0.2.0 (hardware acceptance pending)
+# Berbel 2018 BLE — Home Assistant custom integration
 
 Native integration for the 2018 smartphone protocol (HOOD_PER). It is designed for Home Assistant OS with a local Bluetooth USB adapter passed through to the HA virtual machine, and uses HA's own Bluetooth discovery plus BlueZ D-Bus and Bleak. It does not use MQTT, an ESP32, a Raspberry Pi bridge or MAC spoofing.
 
-## Install
+## Installation
+
+This is an unofficial integration for the 2018 BLE smartphone protocol, not the newer Berbel remote-control protocol. A local BlueZ Bluetooth adapter is required; Bluetooth proxies alone cannot register the local GATT service.
+
+### Option 1 — Install via HACS (recommended)
+
+[![Install Berbel 2018 BLE via HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=wagner-ch&repository=ha-berbel-2018-ble&category=integration)
+
+1. Install and configure [HACS](https://www.hacs.xyz/docs/use/) first if needed.
+2. Click the button above, open your HA instance, and confirm adding the repository to HACS. Alternatively, in HACS open the three-dot menu → **Custom repositories**, enter `https://github.com/wagner-ch/ha-berbel-2018-ble`, select **Integration**, and add it.
+3. Open **Berbel 2018 BLE** in HACS and select **Download**. Choose v0.2.1 or later when available, or the default branch once the packaging changes have been merged. Do not select the old v0.1.0 prerelease.
+4. Restart Home Assistant Core. Continue to configuration below.
+
+No listing in the default HACS catalogue is required. The button opens HACS; the user must confirm the download. For the packaging review branch, use the manual ZIP or branch archive below until the package is on the default branch or an approved release.
+
+### Option 2 — Manual installation
+
+1. Download the [repository source archive](https://github.com/wagner-ch/ha-berbel-2018-ble/archive/refs/heads/main.zip) after packaging is merged, or download the chosen candidate branch archive for testing.
+2. Copy the complete `custom_components/berbel_2018_ble` directory into your HA configuration directory's `custom_components/` folder. This must produce `/config/custom_components/berbel_2018_ble/manifest.json`.
+3. Alternatively, download the manual-install ZIP from an approved GitHub release or the [GitHub Actions](https://github.com/wagner-ch/ha-berbel-2018-ble/actions) workflow artifacts (GitHub login may be required). Unzip the outer Actions artifact if applicable, then extract the versioned ZIP into the HA configuration directory. It already contains the `custom_components/berbel_2018_ble/` path.
+4. Restart Home Assistant Core.
+
+No extra YAML, Python installation or host-side service is needed. The integration uses the Bleak and dbus-fast libraries supplied by HA's Bluetooth stack.
+
+## Add to my Home Assistant
+
+[![Add Berbel 2018 BLE to my Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=berbel_2018_ble)
 
 1. Close the Berbel Android app and stop any previous test script that connects to the hood.
-2. Check **Settings → Connectivity → Bluetooth → Adapters** in HA (or **Devices & services → Bluetooth** on older versions). The local USB Bluetooth adapter should be installed and operating. No proxy is required.
-3. Download the branch archive or clone the repository. Copy the complete `berbel_2018_ble` directory to `/config/custom_components/`, so that `/config/custom_components/berbel_2018_ble/manifest.json` exists. The README and tests are not needed in HA.
-4. Restart Home Assistant Core (Settings → System → Restart Home Assistant).
-5. Open **Settings → Devices & services → Add integration**, search **Berbel 2018 BLE**, and enter your hood's Bluetooth address. Leave adapter as `auto` unless you need to restrict it to a specific local Linux adapter, such as `hci0`.
-6. The entry, fan and effect light entities appear immediately. Allow up to a couple of minutes for discovery, connection and initial notifications. Both entities remain unavailable until TX and CF are received; the fan also requires a known level.
-7. Toggle the **Effect light** entity on and off, waiting for each action to finish. Check that the actual light changes. If possible, also use the physical remote and check whether HA tracks its state.
+2. Verify a local USB Bluetooth adapter is available in **Settings → Connectivity → Bluetooth → Adapters** (or **Devices & services → Bluetooth** on older versions).
+3. After installing and restarting HA, click the button above or open **Settings → Devices & services → Add integration** and search **Berbel 2018 BLE**.
+4. Enter your hood's Bluetooth address and leave adapter as `auto` unless you need to restrict it to a specific local Linux adapter, such as `hci0`.
+5. Allow up to a couple of minutes for discovery and initial notifications. Both entities remain unavailable until TX and CF are received; the fan also requires a known level.
 
-No extra YAML, Python installation or host-side service is needed. The integration uses the Bleak and dbus-fast Python libraries installed with HA's Bluetooth stack, avoiding separate dependency version pins. A local adapter is mandatory: BlueZ cannot expose this local GATT service through an ESPHome Bluetooth proxy.
+The setup button configures an installed integration; it does not install code. If upgrading an existing `berbel_2018_ble` installation, skip this configuration step and keep your existing entry.
+
+## Updates and switching from manual installation to HACS
+
+Back up the working integration directory and HA configuration before updating. For an existing manual installation of v0.2.0 with the same domain, add the repository in HACS, download the package into the existing directory and restart HA. Do **not** delete or recreate the config entry or entities. HACS updates can then be installed through HACS, followed by a Core restart. Check the fan and effect light after upgrading.
+
+For manual updates, replace only the `berbel_2018_ble` component directory with the selected version, keeping the backup outside `custom_components`, and restart HA. Avoid mixing HACS and manual updates. To roll back, reinstall the known-good version (or restore the saved directory) and restart. Never touch the separate newer-hood integration.
 
 ## Upgrading from the original 0.1.0 test
 
 The HA domain is now `berbel_2018_ble`: it must match the installed directory, and HA domain names use underscores, not hyphens. The previous test used domain `berbel`. HA treats a domain change as a different integration: existing config entries/entity registry IDs and automations do not migrate automatically. If you installed the original test, back it up and remove **only our old Berbel 2018 test entry and component directory** before configuring the new integration. Do not remove or override an unrelated newer-hood integration using `berbel`. If already using the new domain, keep its config entry. Avoid two simultaneous connections to the same hood.
 
-[![Configure Berbel 2018 BLE in Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=berbel_2018_ble)
-
-The setup button starts configuration after manually installing the component and restarting HA; it does not install code. HACS packaging is the next task (B02-P).
-
-## Scope of 0.2.0
+## Supported functionality (0.2.x)
 
 - One hood, one local adapter, one effect/normal light (on/off) and one fan entity (four ordinary levels and power).
 - Live TX/CF decoding and downloadable integration diagnostics (including fan level and the cooktop/effect/ceiling state bits).
 - Connection retries with backoff, notification-confirmed state and unload cleanup.
 - No state change on startup. If turning the light on/off is unnecessary, no command is sent. If a command fails or is unconfirmed, it is **not repeated**; the integration reconnects and reads actual state via fresh notifications.
 
-Other light controls, dimming and lift entities are intentionally not exposed yet. Fan controls are source-derived candidates, pending owner hardware acceptance. The initial local GATT handshake and effect-light behavior were confirmed in HAOS. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
+Other light controls, dimming and lift entities are intentionally not exposed yet. The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood, including ordinary fan control and the existing effect light. v0.2.1 changes packaging only. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
 
-## Fan testing (B02-B)
+## Fan control and regression testing
 
-The fan has four ordinary selectable levels, 25/50/75/100%. Turn-on without an explicit speed uses the last observed ordinary nonzero level (defaults to level 1); a plain turn-on while already running is a no-op. Received level 5 is displayed as 100% with raw `fan_level: 5`, but is not sent by this release. Selecting 100% explicitly requests level 4. Off requests provisional byte 00; the behavior with after-run is not established yet. Power is fan power, not a master switch for the hood.
+The fan has four ordinary selectable levels, 25/50/75/100%. Turn-on without an explicit speed uses the last observed ordinary nonzero level (defaults to level 1); a plain turn-on while already running is a no-op. Received level 5 is displayed as 100% with raw `fan_level: 5`, but is not sent by this release. Selecting 100% explicitly requests level 4. Off requests byte 00, accepted on the owner's hood; behavior with other after-run configurations is not established. Power is fan power, not a master switch for the hood.
 
 Keep the hood in view and the lift area clear. Test each speed separately and wait for confirmation. Verify physical changes and TX status; test repeated requests, physical remote feedback, off (including after-run), restart while on/off, and effect light regression. Stop if anything unexpected happens; use the normal physical remote to restore normal operation. Missing or discordant TX causes an error and reconnection without resend. See ROADMAP.md for the full acceptance checklist. No hardware commands are issued automatically on startup or reconnect.
 
@@ -82,6 +108,8 @@ If setup fails, send the downloaded diagnostics and debug log. Remove the integr
 
 ## Validation
 
-This code targets modern HA Core (Python 3.12+ with config entry runtime_data and shared Bluetooth discovery APIs). The pure protocol, fake-client lifecycle and command behavior can be tested using `python3 -m unittest discover -s tests -v` from the extracted archive root. The v0.1.0 handshake/effect light worked on the owner's HAOS VM. The new domain and v0.2.0 fan behavior still need owner acceptance; fake-client tests do not establish hardware or live HA API compatibility.
+This code targets modern HA Core (Python 3.12+ with config entry runtime_data and shared Bluetooth discovery APIs). The pure protocol, fake-client lifecycle and command behavior can be tested using `python3 -m unittest discover -s tests -v` from the extracted archive root. The owner reports all v0.2.0 tests succeeded on the HAOS VM. v0.2.1 preserves the runtime and adds HACS metadata, repository layout, and CI packaging. The offline checks do not replace testing HACS installation/update on a live HA instance.
+
+To build and validate the manual-install ZIP locally from a committed Git checkout, run `python3 scripts/build_package.py`. The output is `dist/berbel_2018_ble-<manifest version>.zip`; it contains only committed integration files, relative to the HA configuration directory. HACS uses the normal repository tree, not this optional ZIP. Versioned releases are only published after approval.
 
 HA Bluetooth developer reference: https://contributors.home-assistant.io/core/integrations/bluetooth/

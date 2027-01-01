@@ -126,6 +126,15 @@ To build and validate the manual-install ZIP locally from a committed Git checko
 
 HA Bluetooth developer reference: https://contributors.home-assistant.io/core/integrations/bluetooth/
 
+## Related projects
+
+Two other approaches may be useful depending on the hood and its remote:
+
+- [dirkbloessl/berbel-ha](https://github.com/dirkbloessl/berbel-ha) — native Home Assistant integration developed for the Skyline Edge Base. The [HOOD_PER compatibility discussion](https://github.com/dirkbloessl/berbel-ha/issues/2) is relevant to the older smartphone interface.
+- [tfohlmeister/berbel-remote](https://github.com/tfohlmeister/berbel-remote) — ESP32-based BLE remote emulator with MQTT integration, including the BFB 5 (model 751A) profile for older hoods. It uses the physical-remote protocol rather than this project's smartphone protocol; check the supported remote profiles.
+
+Thanks to both projects and their contributors for their reverse-engineering work.
+
 ## License
 
 [MIT License](LICENSE) — use, modify and redistribute this project's original code, documentation and icon, including commercially, with the copyright and license notice retained. Third-party components retain their own licenses. See [Third-party notices and provenance](THIRD_PARTY_NOTICES.md).

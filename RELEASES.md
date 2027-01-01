@@ -17,7 +17,7 @@ The existing v0.4.0b1 prerelease tag already points to the main commit with mani
 
 B05 proceeds on `feature/b05-lift-control` (PR #7), based on stable v0.4.0. v0.5.0b1 was the passive evidence beta; the owner supplied remote observations and TX frames. The owner accepted v0.5.0b2 supervised lift commands in normal use (both directions, stop, reversal, repeated direction no-op, automatic calibrated endpoint stop). The owner tested v0.5.0b3 native lift buttons using that command path, reported that they work perfectly, and requested stable v0.5.0. PR #7 promotes the accepted b3 implementation with documentation and manifest version changes only. The owner merged PR #7 and published stable v0.5.0. Physical motor/position feedback and lost-link stop remain unverified. Do not retag or overwrite the betas.
 
-B06-A proceeds on `feature/b06-post-run`, based on published v0.5.0. v0.6.0b1 includes the manual post-run button and read-only activity sensor. The owner verified physical-remote status; BLE activation is pending supervised hardware acceptance. Publish only as a prerelease after review. Filter status is a separate subsequent task.
+B06-A proceeds on `feature/b06-post-run`, based on published v0.5.0. v0.6.0b1 includes the manual post-run button and read-only activity sensor. The owner accepted native post-run in v0.6.0b1: HA activation lights the remote's post-run indicator, and the physical remote updates HA status. PR #8 promotes the accepted implementation to v0.6.0 with documentation and manifest version changes only. Stable publication remains pending the owner's merge and dispatch of the stable workflow from main. Do not retag or replace the beta. The next planned milestone is v1.0.0 release readiness; filter and other optional features are deferred.
 
 ## Publish future releases
 
@@ -25,7 +25,7 @@ Once the release workflow has been reviewed and merged into main, it is availabl
 
 1. Prepare a reviewed feature branch with a beta version in `custom_components/berbel_2018_ble/manifest.json`, e.g. `0.4.0b1`. The branch must contain the release workflow. The normal CI tests should pass.
 2. Select that branch in the workflow, choose **beta**, and run it only with owner approval. It validates the version, runs all offline tests, checks Python syntax, builds the manual ZIP, then creates a new tag at the tested commit and publishes a GitHub prerelease.
-3. Opt into the prerelease channel in HA (see README), install the beta and restart Core. Complete the task's hardware acceptance checklist. If needed, fix the feature and publish a new beta version, e.g. `0.4.0b2`. Never replace a previously published tag.
+3. Opt into the prerelease channel in HA (see USAGE.md), install the beta and restart Core. Complete the task's hardware acceptance checklist. If needed, fix the feature and publish a new beta version, e.g. `0.4.0b2`. Never replace a previously published tag.
 4. After the owner accepts the exact tested feature, prepare the final version (e.g. `0.4.0`) in a review PR; ensure no untested runtime changes have been included. Merge it with owner approval.
 5. On main, dispatch the release workflow with **stable** and explicitly check **Owner has completed hardware acceptance**. The workflow rejects non-main stable releases, beta-formatted stable versions and absent acceptance. It runs tests again and publishes a normal GitHub release as Latest.
 

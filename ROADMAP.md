@@ -7,7 +7,8 @@ Current baseline: **v0.2.1, owner reports successful HACS installation** (v0.2.0
 | B01 | v0.1.0 | Done | Native GATT handshake; effect light |
 | B02 | v0.2.0 | Done; owner reports all tests succeeded | Fan on/off and ordinary speed control |
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
-| B03 | v0.3.0 | Candidate; hardware acceptance pending | Cooktop and ceiling lights |
+| B03 | v0.3.0 | Merged; hardware acceptance pending | Cooktop and ceiling lights |
+| B03-P | Packaging only | Candidate; HA update/opt-in verification pending | HACS stable and beta release channels |
 | B04 | v0.4.0 | Blocked on protocol evidence | Three dimmable lights |
 | B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
@@ -103,6 +104,14 @@ Add cooktop (`09`, TX bit 3) and ceiling/ambience (`0d`, TX bit 19). The user's 
 **Owner acceptance before release:** install the candidate and restart HA without removing the config entry. Check all three lights appear as appropriate, and their physical labels match the entities. Toggle each separately on/off; confirm independent TX state, no effects on other lights or fan, redundant requests cause no write, physical remote changes update HA, and reload/reconnect causes no unsolicited action. Record observations or redacted diagnostics before marking 09/0d verified. If behavior or a capability is inconsistent, stop and investigate with the owner rather than guessing.
 
 **Additional release preparation:** owner requested a permissive open-source license and repository topics; use MIT with notices and preserve it in the runtime package. The provenance review is documented in THIRD_PARTY_NOTICES.md. No proprietary app code, vendor artwork, other integration code or dependencies are redistributed. Do not rewrite prior history or release tags without explicit approval.
+
+## B03-P — Install updates and test prereleases through HACS
+
+The owner reports the B03 PR is merged but hardware testing is still pending and HA did not yet offer the update. GitHub has a published v0.3.0 stable release, which requires reclassification as a prerelease by the owner; v0.2.1 remains the accepted baseline. See [RELEASES.md](RELEASES.md) for the correction and version policy. Use HACS's existing update entity and opt-in prerelease switch, not a second integration or an in-process downloader.
+
+- Add an explicitly dispatched release workflow, validated beta/stable manifest versions, tests and user documentation. No runtime changes and no automatic publication on merge.
+- Beta may be published from a reviewed feature branch; stable only from main, with explicit hardware acceptance and full offline checks. Preserve existing tags and release assets.
+- The owner verifies HACS update detection, beta installation and return to stable, Core restart, stable entity identity and normal fan/effect behavior. B03 physical acceptance remains independently pending. No new release or tag is published without approval.
 
 ## B04 — Dimming (evidence first)
 

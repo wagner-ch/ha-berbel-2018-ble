@@ -17,7 +17,7 @@ class PackagingTests(unittest.TestCase):
         self.assertFalse((ROOT / "berbel_2018_ble").exists())
         for name in ("__init__.py", "config_flow.py", "connection.py", "const.py",
                      "gatt.py", "protocol.py", "fan.py", "light.py", "button.py", "diagnostics.py",
-                     "dimming_probe.py", "services.py", "services.yaml",
+                     "dimming_probe.py", "brightness.py", "services.py", "services.yaml",
                      "strings.json", "translations/en.json", "manifest.json", "brand/icon.png"):
             with self.subTest(name=name):
                 self.assertTrue((PACKAGE / name).is_file())
@@ -67,6 +67,13 @@ class PackagingTests(unittest.TestCase):
             for channel in ("cooktop", "effect", "ceiling"):
                 self.assertTrue(metadata["entity"]["button"]["dim_" + channel]["name"])
         self.assertIn("Platform.BUTTON", (PACKAGE / "__init__.py").read_text())
+
+    def test_brightness_calibration_metadata(self):
+        for path in ("strings.json", "translations/en.json"):
+            metadata = json.loads((PACKAGE / path).read_text())
+            self.assertEqual(set(metadata["options"]["step"]["init"]["data"]),
+                             {"cooktop_sweep_seconds", "effect_sweep_seconds", "ceiling_sweep_seconds"})
+        self.assertIn("OptionsFlowWithReload", (PACKAGE / "config_flow.py").read_text())
 
     def test_icon_and_readme_links(self):
         png = (PACKAGE / "brand/icon.png").read_bytes()

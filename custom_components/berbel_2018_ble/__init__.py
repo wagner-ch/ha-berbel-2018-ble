@@ -22,7 +22,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: BerbelConfigEntry) -> bool:
     connection = BerbelConnection(
-        hass, entry.data[CONF_ADDRESS], entry.data.get(CONF_ADAPTER, ADAPTER_AUTO)
+        hass, entry.data[CONF_ADDRESS], entry.data.get(CONF_ADAPTER, ADAPTER_AUTO), entry.options
     )
     entry.runtime_data = connection
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

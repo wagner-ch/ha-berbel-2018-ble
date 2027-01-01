@@ -59,7 +59,7 @@ Stable users do not need to change anything. For beta testing, find the HACS-man
 
 Refresh repository information, install the desired test version and restart HA. Turn the switch **off** to return to stable-only update checks; if already running a beta, explicitly redownload the desired stable release and restart. Beta versions require supervised hardware validation. See [HACS update instructions](https://www.hacs.dev/docs/use/update/) and [release maintainer workflow](RELEASES.md).
 
-**Current release note:** v0.3.0 was accepted on the owner's hood and remains the stable release. v0.4.0b2 captured dimming feedback; v0.4.0b3 short start/stop tests were owner-accepted; v0.4.0b4 adds relative dim buttons and a 1–8s action for beta testing, not stable absolute brightness control. The maintainer publishes betas separately (see RELEASES.md).
+**Current release note:** v0.3.0 was accepted on the owner's hood and remains the stable release. v0.4.0b2 captured dimming feedback; v0.4.0b3 short start/stop tests were owner-accepted; v0.4.0b4 relative buttons and 1–8s action were owner-accepted. v0.4.0b5 adds a nine-level **estimated** brightness slider for supported lights; actual brightness feedback is still unavailable. The maintainer publishes betas separately (see RELEASES.md).
 
 For manual updates, replace only the `berbel_2018_ble` component directory with the selected version, keeping the backup outside `custom_components`, and restart HA. Avoid mixing HACS and manual updates. To roll back, reinstall the known-good version (or restore the saved directory) and restart. Never touch the separate newer-hood integration.
 
@@ -74,7 +74,7 @@ The HA domain is now `berbel_2018_ble`: it must match the installed directory, a
 - Connection retries with backoff, notification-confirmed state and unload cleanup.
 - No state change on startup. If turning the light on/off is unnecessary, no command is sent. If a command fails or is unconfirmed, it is **not repeated**; the integration reconnects and reads actual state via fresh notifications.
 
-The stable release exposes on/off lights only. The v0.4.0b4 beta exposes relative Dim buttons, not brightness sliders. Lift remains unsupported. The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood and reported successful HACS installation for the v0.2.1 packaging work. The owner subsequently reported v0.3.0 fully functional and stable on the tested hood, including the three-light integration. Individual TX captures were not supplied. Short BLE dimming pulses and physical stop were owner-confirmed on this hood; longer durations and disconnect-stop behavior remain unverified. See ROADMAP.md B04 for supervised evidence and acceptance. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
+The stable release exposes on/off lights only. The v0.4.0b5 beta exposes estimated brightness sliders and retains the relative Dim buttons. Lift remains unsupported. The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood and reported successful HACS installation for the v0.2.1 packaging work. The owner subsequently reported v0.3.0 fully functional and stable on the tested hood, including the three-light integration. Individual TX captures were not supplied. Normal BLE dimming pulses and physical stop were owner-confirmed on this hood, including an approximately eight-second full sweep. Disconnect-stop behavior remains unverified. See ROADMAP.md B04 for supervised evidence and acceptance. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
 
 ## Light control (B03)
 
@@ -84,11 +84,37 @@ The stable release exposes on/off lights only. The v0.4.0b4 beta exposes relativ
 | Effect light | Normal/Effektlicht | Existing entity/unique ID preserved; available if CF indicates effect-light support |
 | Ceiling light | Deckenbeleuchtung / ambience | Created once per entry load when a ready session reports ceiling-light support; unavailable if the capability is later absent |
 
-All light entities are on/off only; relative beta dimming uses separate button entities. The new cooktop (RX `09`, TX bit 3) and ceiling (RX `0d`, TX bit 19) actions use the existing shared connection and command lock. Each request sends at most one toggle when the current state differs from the target; the corresponding TX bit must confirm the new state. An uncertain write is never repeated automatically.
+All light entities retain confirmed on/off control. The v0.4.0b5 beta exposes brightness mode only when the corresponding dimmer capability is present. The new cooktop (RX `09`, TX bit 3) and ceiling (RX `0d`, TX bit 19) actions use the existing shared connection and command lock. Each request sends at most one toggle when the current state differs from the target; the corresponding TX bit must confirm the new state. An uncertain write is never repeated automatically.
 
 For hardware acceptance, install the candidate release via HACS (or the candidate ZIP) without deleting the existing config entry, restart HA, and test each light on and off individually. Check that the other lights and fan remain unchanged, repeated on/off requests are no-ops, and the physical remote updates HA. If the light labels or capabilities do not match the actual hood, stop and send diagnostics; do not try unverified commands. See ROADMAP.md for the regression checklist.
 
-## Relative Dim buttons and action (v0.4.0b4 beta)
+## Estimated brightness sliders (v0.4.0b5 beta)
+
+The owner confirmed that switching a light off and back on resets it to maximum brightness, with the next dimming direction always down. A remote long press from off only turns the light on; continuing to hold does not begin a ramp. This permits an explicitly **estimated** nine-level model: level 1 at minimum, level 9 at maximum, mapped to HA brightness 1–255. Each supported light uses its existing entity and has its own fractional ramp estimate and next direction. No separate helper entity is needed.
+
+After updating and restarting, turn each already-on light off and back on once. The existing light now offers a standard HA brightness slider when CF indicates a dimmer (for ceiling, presence is the only available flag). A normal turn-on from off resets the estimate to 9/down; specifying brightness from off turns it on, waits for TX confirmation and briefly settles before dimming. Setting a level already estimated is a no-op. If the next direction is wrong, the integration uses a 0.5-second priming pulse, a 0.3-second neutral gap and a second pulse corrected for the first movement. It models automatic reversal at the endpoints. Every pulse is bounded by 8 seconds.
+
+Example using the standard HA light action (replace the entity ID with yours):
+
+```yaml
+action: light.turn_on
+target:
+  entity_id: light.berbel_hood_cooktop_light
+data:
+  brightness_pct: 50
+```
+
+The one-second buttons and relative actions update the same estimate, when known. In the integration's **Configure** options, each light has its own full-range time (8 seconds by default, adjustable between 6 and 8 seconds to stay within the tested pulse limit). Options changes reload the integration. No physical commands are issued automatically by a reload.
+
+**Limitations:**
+- Brightness and direction are approximate timer-based estimates, not measured, and the ramp need not be linear. The change in direction after passing an endpoint is modeled, not independently verified. Timing, firmware latency and physical-remote dimming while on can cause drift. There is no way to detect remote-only brightness changes from TX/CF. Off/on resynchronizes the estimate.
+- An already-on light discovered after restart/reconnect has unknown brightness. An explicit brightness request is rejected until the user cycles that light off and on. Normal on/off and relative controls still work. No automatic power cycle or assumption of full brightness on reconnect.
+- A failed/interrupted pulse invalidates the estimate; uncertain delivery may block further pulses until the owner checks the lamp and reloads. A lost connection can prevent a stop command. Commands serialize; a new dimming request while one is running is rejected, not queued.
+- Check **Developer tools → States** or downloaded diagnostics for the modeled level, next direction, and whether the estimate is known. The state is labelled estimated, even if it matches the last requested slider level.
+
+For supervised beta acceptance, verify all three lights: off/on reset, 9→7→2 (the latter should reverse then dim), 2→6, 6→9, 9→1, 1→9, repeated identical target, independent lights, relative button followed by slider, and slider from off. Check physical stop after every action, compare approximate brightness, and confirm the fan is unaffected. Test an early off while a normal slider pulse is in progress with the remote at hand; never deliberately disconnect mid-ramp. Recalibrate with off/on if the estimate drifts. No unattended automation in this beta.
+
+## Relative Dim buttons and action (v0.4.0b4 and later)
 
 After updating and restarting HA, the hood device exposes **Dim cooktop light**, **Dim effect light** and **Dim ceiling light** buttons as supported by its configuration. Each presses once for a fixed 1-second pulse. Turn the light on first; its button is unavailable when the light is off, capability is missing, the session is not ready or a previous uncertain pulse requires owner recovery. On this owner's ceiling the dimmer works; CF only reports ceiling light presence, so other model behavior is not established.
 
@@ -101,7 +127,7 @@ data:
   seconds: 4
 ```
 
-Allowed lights: `cooktop`, `effect`, `ceiling`. Duration: **1, 2, 3, 4, 5, 6, 7 or 8 seconds**, default 1 when omitted. Each pulse follows the hood's own direction; holding longer can reach a limit and reverse. The duration is a bounded host-side estimate, not a brightness percentage. No brightness is reported.
+Allowed lights: `cooktop`, `effect`, `ceiling`. Duration: **1, 2, 3, 4, 5, 6, 7 or 8 seconds**, default 1 when omitted. Each pulse follows the hood's own direction; holding longer can reach a limit and reverse. The duration is a bounded host-side estimate, not a brightness percentage. In b5 it updates a previously established brightness estimate, but cannot establish one from an unknown starting point.
 
 **Supervised beta use only:** start with the one-second buttons and gradually verify longer durations. Keep the physical remote nearby; do not automate or deliberately interrupt Bluetooth. A same-light HA off request interrupts the pulse, attempts the paired stop, then issues the ordinary confirmed off if still connected. A lost BLE link may prevent the stop entirely. A busy dimming request is rejected rather than queued, and no automatic retries occur. If dimming continues unexpectedly, use the remote to stop/switch off the light, then reload after checking the lamp. The diagnostics `last_dimming_pulse` records submitted start/stop writes, not physical stop confirmation. The original `test_dimming_pulse` action still accepts 0.5, 1 and 2 seconds.
 
@@ -134,7 +160,7 @@ Unsubscribing is attempted automatically at the deadline or when the session end
 
 ### Original supervised dimming pulse test (v0.4.0b3 and later B04 betas)
 
-The three 60-second physical-remote captures found no brightness feedback. This beta tests the original app's source-derived relative start/stop commands; it has no brightness slider. **Do not automate this experimental action.** Keep the hood in view and the original remote available. Do not deliberately disconnect or reload during a pulse.
+The three 60-second physical-remote captures found no brightness feedback. This legacy test action exercises the original app's source-derived relative start/stop commands, independently of the b5 estimated brightness slider. **Do not automate this experimental action.** Keep the hood in view and the original remote available. Do not deliberately disconnect or reload during a pulse.
 
 With the integration ready, turn on the chosen light normally and ensure no diagnostic capture or other command is running. Enable integration debug logging. In **Developer tools → Actions → YAML mode**, perform:
 

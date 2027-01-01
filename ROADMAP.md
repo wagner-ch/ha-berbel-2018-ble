@@ -8,7 +8,7 @@ Current baseline: **v0.3.0, owner reports fully functional and stable** (v0.2.1 
 | B02 | v0.2.0 | Done; owner reports all tests succeeded | Fan on/off and ordinary speed control |
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
-| B04 | v0.4.0 | B04-A2 feedback captured; B04-A3 short pulses accepted; B04-B relative beta review | Three dimmable lights |
+| B04 | v0.4.0 | B04-A2 feedback captured; B04-A3/B04-B accepted; B04-C estimated slider beta review | Three dimmable lights |
 | B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
@@ -114,7 +114,7 @@ The owner reported v0.3.0 fully functional and stable after the earlier update i
 
 ## B04 — Dimming (evidence first)
 
-Target v0.4.0. Continue the same B04 branch `feature/b04-dimming-feedback` (draft PR #6). v0.4.0b2 read-only captures completed; v0.4.0b3 short start/stop tests were accepted on the owner's hood. v0.4.0b4 adds owner-approved relative buttons/action, beta only; no stable release.
+Target v0.4.0. Continue the same B04 branch `feature/b04-dimming-feedback` (draft PR #6). v0.4.0b2 read-only captures completed; v0.4.0b3 short start/stop tests were accepted on the owner's hood. v0.4.0b4 relative buttons/action were accepted. v0.4.0b5 adds a user-requested estimated slider; no stable release.
 
 ### B04-A — Supervised evidence collection
 
@@ -156,17 +156,25 @@ Record per-light observations (including lack of change):
 
 - Provide one native Dim button per supported light (fixed 1-second pulse, stable address/channel IDs, shared existing device identity). Create from CF capabilities after initialization; button unavailable if light is off or pulse testing is blocked by uncertain delivery. Ceiling presence is not a universal dimmer flag, but this owner's ceiling dimmer has been tested. Existing lights stay ONOFF and fan/ID/config behavior is unchanged.
 - Add explicit `berbel_2018_ble.dim_light` action with light and optional whole-second duration 1–8 inclusive (default 1), retaining the older short test action. Reuse the same bounded pulse implementation and lock. No queueing or retries, actual direction decided by hood. Start-write stall capped at 2s despite a longer duration; host deadline includes write time; stop attempt bounded. A same-light HA off request signals early stop, then follows the normal confirmed toggle path if the session remains ready.
-- Owner requested 1–8s, but only short pulses have hardware acceptance so far. Test each Dim button, off/on availability, 1–8s action progressively and early same-light off while in view of the hood. Observe physical stable brightness after each pulse. No automation/unattended use or intentional disconnection. Read `last_dimming_pulse` in diagnostics; writes submitted is not physical stop feedback. Recover through the physical remote if uncertain, then reload before further dimming.
+- At b4 preparation time only short pulses had hardware acceptance; the owner subsequently accepted b4 normal operation and an approximately eight-second full-range hold. Test each Dim button, off/on availability, 1–8s action progressively and early same-light off while in view of the hood. Observe physical stable brightness after each pulse. No automation/unattended use or intentional disconnection. Read `last_dimming_pulse` in diagnostics; writes submitted is not physical stop feedback. Recover through the physical remote if uncertain, then reload before further dimming.
 - Preserve the original b2 evidence and b3 test action. No stable publication without explicit acceptance and assessment of the lost-link limitation. No brightness slider, invented direction/brightness, or lift changes.
+
+### B04-C — Owner-requested estimated brightness slider (v0.4.0b5)
+
+- Owner confirmed off/on restores level 9 and first direction down; a long press from off only turns on. Maintain independent per-light estimates (fractional internally, levels 1–9 in HA), reset only on observed off/on, do not persist unknown brightness across sessions. Model time and endpoint reflection; no physical feedback. Relative buttons/actions update the same model.
+- HA brightness capability gated by CF; use existing entity IDs, standard 1–255 brightness mapping and per-light sweep options (8s default, 6–8s range; no pulse beyond 8s).
+- Serialize an explicit brightness operation (confirmed on if off, optional settling pause, one or two bounded pulses with a cancellable gap) under the existing lock and session guard. No auto power-cycle, resend or queue across reconnect. Unknown brightness while on requires explicit off/on; interrupted pulses invalidate estimate. Retain all b4 stop limits and recovery.
+- Test all nine levels/directions, timing correction, endpoint reversal, per-light state/capability, off/unknown/reconnect, no startup actions, cancellation during a pulse or gap, and fan/light regressions; test actual sliders on the owner's hood as in README.md.
+- Report precisely that brightness is estimated and can drift after manual dimming/latency; stop still cannot be guaranteed on lost link. No stable publication without owner acceptance of the slider and failure limitations.
 
 ### B04 stable acceptance criteria (not yet met)
 
 
 - If absolute measured/settable levels are proven, implement HA brightness with actual state feedback and tests for endpoints/direction. Preserve existing entity IDs.
-- If only a relative start/stop operation is available and safe, consider explicit bounded dimming actions rather than an absolute slider. Provide serialized start/stop, a finite deadline, stop on cancellation/failure where possible, and document limitations. Use the same command lock and captured session; never issue commands on reconnect or use TX on/off as fictitious brightness confirmation. No restart-resume or queued start commands.
+- If only relative start/stop is available, retain bounded actions and optionally the owner-approved, explicitly estimated slider from B04-C if its approximation is accepted. Provide serialized start/stop, a finite deadline, stop on cancellation/failure where possible, and document limitations. Use the same command lock and captured session; never issue commands on reconnect or use TX on/off as fictitious brightness confirmation. No restart-resume or queued start commands.
 - If safe operation including the remaining failure limitations cannot be established, retain controls as supervised beta only or defer the feature. Do not promote solely because source maps the bytes or software tests pass.
 
-**Acceptance:** owner verifies stop under normal operation across supported durations; evaluate the remaining failure limitation before stable publication. Actual stop cannot currently be guaranteed if the BLE link is lost; fail-safe behavior and realistic feedback documented and tested. Add offline tests for capability gating, correct channel, serialization, timeout/cancellation/disconnect, no startup/resend, and unaffected light/fan state; use only verified semantics. Owner tests each light under supervision. No fabricated brightness.
+**Acceptance:** owner verifies stop under normal operation across supported durations; evaluate the remaining failure limitation before stable publication. Actual stop cannot currently be guaranteed if the BLE link is lost; fail-safe behavior and realistic feedback documented and tested. Add offline tests for capability gating, correct channel, serialization, timeout/cancellation/disconnect, no startup/resend, and unaffected light/fan state; use only verified semantics. Owner tests each light under supervision. Never claim estimated brightness is physical feedback.
 
 ## B05 — Lift (evidence and human supervision first)
 

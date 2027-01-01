@@ -75,10 +75,11 @@ class FanEntityFeature(IntFlag):
 
 class ColorMode:
     ONOFF = "onoff"
+    BRIGHTNESS = "brightness"
 
 
 fake_module("homeassistant.components.fan", FanEntity=FakeEntity, FanEntityFeature=FanEntityFeature)
-fake_module("homeassistant.components.light", LightEntity=FakeEntity, ColorMode=ColorMode)
+fake_module("homeassistant.components.light", LightEntity=FakeEntity, ColorMode=ColorMode, ATTR_BRIGHTNESS="brightness")
 fake_module("homeassistant.components.button", ButtonEntity=FakeEntity)
 fake_module("homeassistant.helpers")
 fake_module("homeassistant.helpers.device_registry", DeviceInfo=dict)
@@ -92,6 +93,7 @@ package.BerbelConfigEntry = object
 fan = importlib.import_module("berbel_2018_ble.fan")
 light = importlib.import_module("berbel_2018_ble.light")
 button = importlib.import_module("berbel_2018_ble.button")
+brightness = importlib.import_module("berbel_2018_ble.brightness")
 
 
 class ServiceTests(unittest.IsolatedAsyncioTestCase):
@@ -210,6 +212,52 @@ class ProtocolTests(unittest.TestCase):
         self.assertIsNone(protocol.local_adapter_path({"path": "/proxy/" + address}, address))
         self.assertIsNone(protocol.local_adapter_path({"path": path}, "00:00:00:00:00:00"))
         self.assertIsNone(protocol.local_adapter_path(None, address))
+
+
+class BrightnessModelTests(unittest.TestCase):
+    def test_nine_levels_roundtrip_and_bounds(self):
+        for level in range(1, 10):
+            self.assertEqual(brightness.level_from_brightness(brightness.brightness_from_level(level)), level)
+        self.assertEqual(brightness.brightness_from_level(1), 1)
+        self.assertEqual(brightness.brightness_from_level(9), 255)
+        for value in (0, 256, True, 5.5):
+            with self.assertRaises(ValueError):
+                brightness.level_from_brightness(value)
+
+    def test_reset_and_direction_reversal(self):
+        reset = brightness.BrightnessEstimate()
+        self.assertEqual((reset.level, reset.direction), (9, -1))
+        self.assertEqual(reset.pulses_to(7, 8), (2,))
+        current = reset.after_pulse(2, 8)
+        self.assertEqual((current.position, current.direction), (7, 1))
+        self.assertEqual(current.pulses_to(2, 8), (0.5, 5.5))
+        primed = current.after_pulse(0.5, 8)
+        self.assertEqual((primed.position, primed.direction), (7.5, -1))
+        final = primed.after_pulse(5.5, 8)
+        self.assertEqual((final.level, final.direction), (2, 1))
+        self.assertEqual(final.pulses_to(2, 8), ())
+
+    def test_endpoint_reflection_and_near_endpoint(self):
+        reset = brightness.BrightnessEstimate()
+        low = reset.after_pulse(8, 8)
+        self.assertEqual((low.level, low.direction), (1, 1))
+        self.assertEqual((low.after_pulse(8, 8).level, low.after_pulse(8, 8).direction), (9, -1))
+        bounced = brightness.BrightnessEstimate(3, -1).after_pulse(4, 8)
+        self.assertEqual((bounced.position, bounced.direction), (3, -1))
+        self.assertEqual(brightness.BrightnessEstimate(8.75, 1).pulses_to(1, 8), (8,))
+
+    def test_planner_all_levels_directions_and_calibrations(self):
+        for sweep in (6, 7.5, 8):
+            for quarter in range(4, 37):
+                for direction in (-1, 1):
+                    for target in range(1, 10):
+                        state = brightness.BrightnessEstimate(quarter / 4, direction)
+                        plan = state.pulses_to(target, sweep)
+                        self.assertLessEqual(len(plan), 2)
+                        for seconds in plan:
+                            self.assertTrue(0.5 <= seconds <= 8)
+                            state = state.after_pulse(seconds, sweep)
+                        self.assertEqual(state.level, target, (quarter, direction, target, sweep, plan))
 
 
 class FakeClient:
@@ -414,7 +462,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         await self.start_session()
         self.client.set_level(7)
         self.assertFalse(fan.BerbelFan(self.hood).available)
-        self.assertTrue(light.BerbelEffectLight(self.hood).available)
+        self.assertTrue(light.BerbelEffectLight(self.hood, self._pulse_entry()).available)
         with self.assertRaisesRegex(FakeHAError, "unknown"):
             await self.hood.set_fan_level(1)
         await self.hood.set_effect(True)
@@ -535,7 +583,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         await fan.async_setup_entry(None, types.SimpleNamespace(runtime_data=self.hood), entities.extend)
         entity = entities[0]
         self.assertEqual(entity._attr_unique_id, f"{TEST_ADDRESS}_fan")
-        self.assertEqual(entity._attr_device_info, light.BerbelEffectLight(self.hood)._attr_device_info)
+        self.assertEqual(entity._attr_device_info, light.BerbelEffectLight(self.hood, self._pulse_entry())._attr_device_info)
         self.assertEqual(entity._attr_speed_count, 4)
         self.assertEqual(entity._attr_supported_features,
                          FanEntityFeature.SET_SPEED | FanEntityFeature.TURN_ON | FanEntityFeature.TURN_OFF)
@@ -564,7 +612,9 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
     async def setup_lights(self):
         entities = []
         cleanup = []
-        entry = types.SimpleNamespace(runtime_data=self.hood, async_on_unload=cleanup.append)
+        entry = self._pulse_entry()
+        entry.runtime_data = self.hood
+        entry.async_on_unload = cleanup.append
         await light.async_setup_entry(None, entry, entities.extend)
         for callback in cleanup:
             self.addCleanup(callback)
@@ -583,9 +633,9 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         ])
         for entity in entities:
             self.assertEqual(entity._attr_device_info, fan.BerbelFan(self.hood)._attr_device_info)
-            self.assertEqual(entity._attr_supported_color_modes, {ColorMode.ONOFF})
             self.assertFalse(entity._attr_should_poll)
             await entity.async_added_to_hass()
+            self.assertEqual(entity._attr_supported_color_modes, {ColorMode.BRIGHTNESS})
             self.assertTrue(entity.available)
         self.assertEqual([e.is_on for e in entities], [False, True, True])
         self.client.emit(const.CF_UUID, "bf 01 00")
@@ -604,7 +654,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         entities, _ = await self.setup_lights()
         self.assertEqual(len(entities), 2)
         self.assertTrue(entities[1].available)  # dimmer absence is not cooktop absence
-        ceiling = light.BerbelCeilingLight(self.hood)
+        ceiling = light.BerbelCeilingLight(self.hood, self._pulse_entry())
         self.assertFalse(ceiling.available)
         self.assertIsNone(ceiling.is_on)
         with self.assertRaisesRegex(FakeHAError, "unsupported"):
@@ -693,7 +743,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_light_waits_for_matching_tx_without_optimistic_state(self):
         await self.start_session()
-        cooktop = light.BerbelCooktopLight(self.hood)
+        cooktop = light.BerbelCooktopLight(self.hood, self._pulse_entry())
         wrote = asyncio.Event()
         async def write(uuid, data, response):
             self.client.writes.append((uuid, data, response))
@@ -1009,6 +1059,145 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.hood.state, initial)
             self.assertTrue(self.hood.available)
         self.assertEqual(len(self.client.writes), 6)
+
+    async def test_slider_turn_on_and_reverse_exact_wire_sequence(self):
+        await self.start_session()
+        entities, _ = await self.setup_lights()
+        effect, cooktop, ceiling = entities
+        self.assertIsNone(cooktop.brightness)  # Already on at initial TX, no estimate.
+        self.assertIsNone(ceiling.brightness)
+        self.assertIsNone(effect.brightness)
+        entry = effect._entry
+        with patch.object(self.hood, "_pulse_locked", wraps=self.hood._pulse_locked) as pulses:
+            await effect.async_turn_on(brightness=brightness.brightness_from_level(7))
+            self.assertEqual([x[1] for x in self.client.writes], [b"\x08", b"\x11", b"\x12"])
+            self.assertEqual(pulses.await_args.args[3], 2)
+            self.assertEqual(effect.brightness, brightness.brightness_from_level(7))
+            self.assertEqual(effect.extra_state_attributes["next_dimming_direction"], "up")
+            self.assertTrue(effect.extra_state_attributes["brightness_estimated"])
+            await effect.async_turn_on(brightness=brightness.brightness_from_level(2))
+            self.assertEqual([x.args[3] for x in pulses.await_args_list], [2, 0.5, 5.5])
+            self.assertEqual([x[1] for x in self.client.writes],
+                             [b"\x08", b"\x11", b"\x12", b"\x11", b"\x12", b"\x11", b"\x12"])
+            self.assertEqual(effect.extra_state_attributes["estimated_level"], 2)
+            await self.hood.set_brightness(entry, const.LightChannel.EFFECT, 2)
+            self.assertEqual(pulses.await_count, 3)
+        self.assertTrue(all(uuid == const.RX_UUID and not response for uuid, _, response in self.client.writes))
+        self.assertIsNone(cooktop.brightness)
+        self.assertIsNone(ceiling.brightness)
+        await effect.async_turn_off()
+        self.assertIsNone(effect.brightness)
+        await effect.async_turn_on()
+        self.assertEqual(effect.brightness, 255)
+        self.assertEqual(effect.extra_state_attributes["next_dimming_direction"], "down")
+        self.assertEqual([x[1] for x in self.client.writes[-2:]], [b"\x08", b"\x08"])
+
+    async def test_remote_edges_reset_independently_and_relative_updates(self):
+        await self.start_session()
+        entry = self._pulse_entry()
+        cooktop, effect, ceiling = const.LightChannel.COOKTOP, const.LightChannel.EFFECT, const.LightChannel.CEILING
+        self.client.emit(const.TX_UUID, "00 80 00 00")
+        self.client.emit(const.TX_UUID, "08 82 08 00")
+        for channel in const.LightChannel:
+            self.assertEqual(self.hood.brightness_estimate(channel).level, 9)
+        await self.hood.dim_light(entry, cooktop, 1)
+        self.assertEqual(self.hood.brightness_estimate(cooktop).level, 8)
+        self.assertEqual(self.hood.brightness_estimate(cooktop).direction, 1)
+        self.assertEqual(self.hood.brightness_estimate(effect).level, 9)
+        self.assertEqual(self.hood.brightness_estimate(ceiling).level, 9)
+        self.client.emit(const.TX_UUID, "08 82 08 00")
+        self.assertEqual(self.hood.brightness_estimate(cooktop).level, 8)
+        self.client.emit(const.TX_UUID, "00 82 08 00")
+        self.assertIsNone(self.hood.brightness_estimate(cooktop))
+        self.client.emit(const.TX_UUID, "08 82 08 00")
+        self.assertEqual(self.hood.brightness_estimate(cooktop).direction, -1)
+        self.assertEqual(self.hood.diagnostics()["brightness_estimates"]["cooktop"]["level"], 9)
+
+    async def test_slider_unknown_requires_explicit_recalibration(self):
+        session = await self.start_session()
+        channel = const.LightChannel.COOKTOP
+        entry = self._pulse_entry()
+        with self.assertRaisesRegex(FakeHAError, "recalibrate"):
+            await self.hood.set_brightness(entry, channel, 4)
+        self.assertEqual(self.client.writes, [])
+        await self.hood.set_light(channel, False)
+        await self.hood.set_brightness(entry, channel, 9)
+        self.assertEqual([x[1] for x in self.client.writes], [b"\x09", b"\x09"])
+        self.assertEqual(self.hood.brightness_estimate(channel).level, 9)
+        self.hood._invalidate()
+        await session
+        self.client = FakeClient(events=self.events)
+        await self.start_session()
+        self.assertIsNone(self.hood.brightness_estimate(channel))
+        with self.assertRaisesRegex(FakeHAError, "recalibrate"):
+            await self.hood.set_brightness(entry, channel, 9)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_slider_off_during_priming_gap_prevents_second_start(self):
+        await self.start_session()
+        channel = const.LightChannel.COOKTOP
+        self.hood._brightness[channel] = brightness.BrightnessEstimate(7, 1)
+        with patch.object(connection, "PULSE_GAP_SECONDS", 2):
+            task = asyncio.create_task(self.hood.set_brightness(self._pulse_entry(), channel, 2))
+            async with asyncio.timeout(1):
+                while len(self.client.writes) < 2:
+                    await checkpoint()
+            self.assertTrue(self.hood._command_lock.locked())
+            with self.assertRaisesRegex(FakeHAError, "busy"):
+                await self.hood.set_brightness(self._pulse_entry(), const.LightChannel.CEILING, 5)
+            await self.hood.set_light(channel, False)
+            with self.assertRaisesRegex(FakeHAError, "interrupted"):
+                await task
+        self.assertEqual([x[1] for x in self.client.writes], [b"\x0f", b"\x10", b"\x09"])
+        self.assertIsNone(self.hood.brightness_estimate(channel))
+
+    async def test_slider_interrupted_pulse_estimate_unknown_until_reset(self):
+        await self.start_session()
+        channel = const.LightChannel.COOKTOP
+        self.client.emit(const.TX_UUID, "00 80 08 00")
+        self.client.emit(const.TX_UUID, "08 80 08 00")
+        task = asyncio.create_task(self.hood.set_brightness(self._pulse_entry(), channel, 2))
+        await self.wait_for_pulse_start()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual([x[1] for x in self.client.writes], [b"\x0f", b"\x10"])
+        self.assertIsNone(self.hood.brightness_estimate(channel))
+        self.assertTrue(self.hood.available)
+        with self.assertRaisesRegex(FakeHAError, "recalibrate"):
+            await self.hood.set_brightness(self._pulse_entry(), channel, 2)
+        self.assertEqual(len(self.client.writes), 2)
+
+    async def test_slider_from_off_never_dims_before_confirmed_on(self):
+        session = await self.start_session()
+        self.client.confirm_writes = False
+        with self.assertRaisesRegex(FakeHAError, "not confirmed"):
+            await self.hood.set_brightness(self._pulse_entry(), const.LightChannel.EFFECT, 5)
+        await session
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x08", False)])
+        self.assertFalse(self.hood.available)
+        self.assertIsNone(self.hood.brightness_estimate(const.LightChannel.EFFECT))
+
+    async def test_slider_capability_and_per_light_calibration(self):
+        self.hood = connection.BerbelConnection(None, TEST_ADDRESS, "auto", {
+            "cooktop_sweep_seconds": 7.5,
+            "effect_sweep_seconds": 6,
+            "ceiling_sweep_seconds": 25,
+        })
+        await self.start_session()
+        self.assertEqual(self.hood.sweep_seconds(const.LightChannel.COOKTOP), 7.5)
+        self.assertEqual(self.hood.sweep_seconds(const.LightChannel.EFFECT), 6)
+        self.assertEqual(self.hood.sweep_seconds(const.LightChannel.CEILING), 8)
+        entities, _ = await self.setup_lights()
+        for entity in entities:
+            await entity.async_added_to_hass()
+        self.client.emit(const.CF_UUID, "8f 01 00")
+        self.assertEqual(entities[0]._attr_supported_color_modes, {ColorMode.ONOFF})
+        self.assertEqual(entities[1]._attr_supported_color_modes, {ColorMode.ONOFF})
+        self.assertIsNone(entities[1].brightness)
+        with self.assertRaisesRegex(FakeHAError, "unsupported"):
+            await self.hood.set_brightness(self._pulse_entry(), const.LightChannel.COOKTOP, 5)
+        self.assertEqual(self.client.writes, [])
 
     async def test_pulse_requires_ready_on_capable_and_valid_duration(self):
         with self.assertRaisesRegex(FakeHAError, "not initialized"):

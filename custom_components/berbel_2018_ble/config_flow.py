@@ -4,12 +4,19 @@ import re
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_ADDRESS
+from homeassistant.core import callback
 
-from .const import ADAPTER_AUTO, CONF_ADAPTER, DEFAULT_ADDRESS, DOMAIN
+from .brightness import DEFAULT_SWEEP_SECONDS, MAX_PULSE_SECONDS, MIN_SWEEP_SECONDS, sweep_option
+from .const import ADAPTER_AUTO, CONF_ADAPTER, DEFAULT_ADDRESS, DOMAIN, LightChannel
 
 
 class BerbelConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return BerbelOptionsFlow()
 
     async def async_step_user(self, user_input=None):
         # v0.1 intentionally supports one hood; the local primary service is shared.
@@ -41,3 +48,19 @@ class BerbelConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }),
             errors=errors,
         )
+
+
+class BerbelOptionsFlow(config_entries.OptionsFlowWithReload):
+    """Adjust per-light sweep estimates without executing any commands."""
+
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        schema = vol.Schema({
+            vol.Required(
+                sweep_option(channel.value),
+                default=self.config_entry.options.get(sweep_option(channel.value), DEFAULT_SWEEP_SECONDS),
+            ): vol.All(vol.Coerce(float), vol.Range(min=MIN_SWEEP_SECONDS, max=MAX_PULSE_SECONDS))
+            for channel in LightChannel
+        })
+        return self.async_show_form(step_id="init", data_schema=schema)

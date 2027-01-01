@@ -68,5 +68,18 @@
         "name": "Dim ceiling light"
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Estimated dimming calibration",
+        "description": "Seconds from maximum to minimum brightness. Start with 8 seconds for each light. Values are estimates; the maximum pulse remains 8 seconds. Changing options reloads the integration; cycle lights off and on to re-establish their brightness.",
+        "data": {
+          "cooktop_sweep_seconds": "Cooktop full-range seconds",
+          "effect_sweep_seconds": "Effect full-range seconds",
+          "ceiling_sweep_seconds": "Ceiling full-range seconds"
+        }
+      }
+    }
   }
 }

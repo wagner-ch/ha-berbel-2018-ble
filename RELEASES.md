@@ -9,18 +9,11 @@ HACS provides the Home Assistant update entity and optional prerelease switch. T
 
 Examples show the version format, not a scheduled release. Keep version progression monotonic within each channel. Stable users get stable releases only; testers can opt in to newer prereleases and later receive the final stable version. Do not select the default branch as an installation version for regular users: it may contain merged but untested code.
 
-## Existing v0.3.0 release
+## Existing releases and diagnostic beta
 
-v0.3.0 was published as a stable release before hardware acceptance. The owner has reported successful v0.2.1 installation but has not yet tested the v0.3.0 light changes.
+The owner subsequently confirmed v0.3.0 as fully functional and stable on the tested hood. Keep that release stable; the earlier proposed reclassification is obsolete.
 
-One-time correction for the owner: open the [v0.3.0 release](https://github.com/wagner-ch/ha-berbel-2018-ble/releases/tag/v0.3.0), edit it, select **This is a pre-release**, note that physical acceptance is pending, and save. Ensure [v0.2.1](https://github.com/wagner-ch/ha-berbel-2018-ble/releases/tag/v0.2.1) is the Latest stable release. Do not delete, move or recreate either tag. Owners with GitHub CLI access may instead run:
-
-```sh
-gh release edit v0.3.0 --repo wagner-ch/ha-berbel-2018-ble --prerelease --latest=false
-gh release edit v0.2.1 --repo wagner-ch/ha-berbel-2018-ble --latest
-```
-
-This is a historical exception to the beta suffix convention. Beta testers can select the existing v0.3.0 prerelease directly; do not rename the tag. When B03 is accepted, the owner can explicitly reclassify that exact release as stable again if no code changes are needed. Otherwise prepare and test a new higher version. Users already running v0.3.0 who do not want beta code must explicitly redownload v0.2.1 and restart; changing a release flag does not uninstall it.
+The existing v0.4.0b1 prerelease tag already points to the main commit with manifest version 0.3.0. Do not move or overwrite it. Use the next unused beta version, v0.4.0b2, for the opt-in dimming diagnostic candidate on `feature/b04-dimming-feedback`. Publish it only using the reviewed branch and beta channel below; it does not establish hardware acceptance of dimming.
 
 ## Publish future releases
 

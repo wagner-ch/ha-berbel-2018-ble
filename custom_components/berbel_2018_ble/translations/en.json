@@ -17,5 +17,11 @@
     "abort": {
       "single_instance_allowed": "This version supports one Berbel hood."
     }
+  },
+  "services": {
+    "capture_dimming_diagnostics": {
+      "name": "Capture dimming diagnostics",
+      "description": "Observe two unknown BLE characteristics and TX/CF for 60 seconds. Operate the lights using the physical remote, then download integration diagnostics. No hood control commands are sent."
+    }
   }
 }

@@ -42,14 +42,18 @@ fake_module("homeassistant")
 fake_module("homeassistant.components")
 bluetooth = fake_module("homeassistant.components.bluetooth")
 sys.modules["homeassistant.components"].bluetooth = bluetooth
-fake_module("homeassistant.core", HomeAssistant=object, callback=lambda fn: fn)
-fake_module("homeassistant.exceptions", HomeAssistantError=FakeHAError)
+fake_module("homeassistant.core", HomeAssistant=object, ServiceCall=object, callback=lambda fn: fn)
+fake_module("homeassistant.exceptions", HomeAssistantError=FakeHAError,
+            ServiceValidationError=FakeHAError)
 fake_module("bleak", BleakClient=object)
 fake_module("berbel_2018_ble.gatt", LocalGatt=object)
 
 protocol = importlib.import_module("berbel_2018_ble.protocol")
 connection = importlib.import_module("berbel_2018_ble.connection")
 const = importlib.import_module("berbel_2018_ble.const")
+probe = importlib.import_module("berbel_2018_ble.dimming_probe")
+UNKNOWN_UUIDS = ("6480cc02-50f9-4c89-95a0-793a810e4ef0",
+                 "ede84c25-0440-46e1-b564-56fc2fe4af2e")
 
 
 class FakeEntity:
@@ -78,9 +82,43 @@ fake_module("homeassistant.components.light", LightEntity=FakeEntity, ColorMode=
 fake_module("homeassistant.helpers")
 fake_module("homeassistant.helpers.device_registry", DeviceInfo=dict)
 fake_module("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
+fake_module("homeassistant.config_entries", ConfigEntryState=types.SimpleNamespace(LOADED=object()))
+fake_module("homeassistant.helpers.service", async_register_admin_service=lambda *a, **k: None)
+fake_module("voluptuous", Schema=lambda value: value)
+services = importlib.import_module("berbel_2018_ble.services")
 package.BerbelConfigEntry = object
 fan = importlib.import_module("berbel_2018_ble.fan")
 light = importlib.import_module("berbel_2018_ble.light")
+
+
+class ServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_admin_only_action_targets_single_loaded_entry(self):
+        calls = []
+        runtime = types.SimpleNamespace(start_dimming_capture=lambda entry: calls.append(entry))
+        entry = types.SimpleNamespace(state=services.ConfigEntryState.LOADED, runtime_data=runtime)
+        entries = [entry]
+        hass = types.SimpleNamespace(config_entries=types.SimpleNamespace(
+            async_entries=lambda domain: entries if domain == const.DOMAIN else []
+        ))
+        registered = {}
+
+        def register(host, domain, name, handler, *, schema):
+            registered.update(host=host, domain=domain, name=name, handler=handler, schema=schema)
+
+        with patch.object(services, "async_register_admin_service", register):
+            services.async_setup_services(hass)
+        self.assertIs(registered["host"], hass)
+        self.assertEqual(registered["domain"], const.DOMAIN)
+        self.assertEqual(registered["name"], "capture_dimming_diagnostics")
+        self.assertEqual(registered["schema"], {})
+        self.assertEqual(calls, [])  # Registration has no BLE side effects.
+        await registered["handler"](None)
+        self.assertEqual(calls, [entry])
+        for invalid in ([], [types.SimpleNamespace(state="not_loaded")], [entry, entry]):
+            entries[:] = invalid
+            with self.assertRaisesRegex(FakeHAError, "must be loaded"):
+                await registered["handler"](None)
+        self.assertEqual(calls, [entry])
 
 
 class ProtocolTests(unittest.TestCase):
@@ -160,11 +198,15 @@ class FakeClient:
         self.confirm_writes = True
         self.tx = bytearray.fromhex("0b 80 08 00")
         self.initial_cf = "bf 01 00"
+        self.probe_values = {uuid: b"\x00" for uuid in UNKNOWN_UUIDS}
+        self.probe_properties = {uuid: ["read", "write", "notify"] for uuid in UNKNOWN_UUIDS}
 
     def get_service(self, uuid):
         return self if uuid == const.SERVICE_UUID else None
 
     def get_characteristic(self, uuid):
+        if uuid in self.probe_properties:
+            return types.SimpleNamespace(properties=self.probe_properties[uuid])
         return object() if uuid in (const.CF_UUID, const.TX_UUID, const.RX_UUID) else None
 
     async def connect(self):
@@ -181,7 +223,18 @@ class FakeClient:
         self.notifications[uuid] = callback
         self.events.append("subscribe:" + uuid)
         if self.emit_initial:
-            self.emit(uuid, "0b 80 08 00" if uuid == const.TX_UUID else self.initial_cf)
+            if uuid in UNKNOWN_UUIDS:
+                self.emit(uuid, self.probe_values[uuid].hex())
+            else:
+                self.emit(uuid, "0b 80 08 00" if uuid == const.TX_UUID else self.initial_cf)
+
+    async def read_gatt_char(self, uuid):
+        self.events.append("read:" + uuid)
+        return bytearray(self.probe_values[uuid])
+
+    async def stop_notify(self, uuid):
+        self.events.append("unsubscribe:" + uuid)
+        self.notifications.pop(uuid, None)
 
     def emit(self, uuid, hex_data):
         raw = bytearray.fromhex(hex_data)
@@ -743,6 +796,221 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x0d", False)])
         self.assertFalse(self.hood.available)
         await session
+
+    def start_capture(self):
+        entry = types.SimpleNamespace(async_create_background_task=(
+            lambda hass, coro, name: asyncio.create_task(coro, name=name)
+        ))
+        self.hood.start_dimming_capture(entry)
+        return self.hood._dimming_task
+
+    async def wait_for_probe_read(self, uuid=UNKNOWN_UUIDS[1]):
+        async with asyncio.timeout(1):
+            while "read:" + uuid not in self.events:
+                await checkpoint()
+
+    async def test_probe_opt_in_capture_and_cleanup(self):
+        self.assertEqual(probe.PROBE_UUIDS, UNKNOWN_UUIDS)
+        await self.start_session()
+        self.assertIsNone(self.hood.diagnostics()["dimming_capture"])
+        self.assertEqual(set(self.client.notifications), {const.TX_UUID, const.CF_UUID})
+        with patch.object(probe, "CAPTURE_SECONDS", 0.12), patch.object(probe, "POLL_SECONDS", 0.015):
+            capture = self.start_capture()
+            await self.wait_for_probe_read()
+            self.client.probe_values[UNKNOWN_UUIDS[0]] = b"\x01\x02"
+            self.client.emit(UNKNOWN_UUIDS[1], "ab cd ef")
+            self.client.emit(const.TX_UUID, "08 82 00 00")
+            self.client.emit(const.CF_UUID, "bf 01 00")
+            with self.assertRaisesRegex(FakeHAError, "already running"):
+                self.start_capture()
+            await asyncio.wait_for(capture, timeout=1)
+        result = self.hood.diagnostics()["dimming_capture"]
+        self.assertEqual(result["status"], "complete")
+        self.assertIsNotNone(result["finished_at"])
+        observations = {(item["uuid"], item["kind"], item["hex"]) for item in result["events"]}
+        self.assertIn((const.TX_UUID, "initial", "0b 80 08 00"), observations)
+        self.assertIn((const.TX_UUID, "notify", "08 82 00 00"), observations)
+        self.assertIn((const.CF_UUID, "notify", "bf 01 00"), observations)
+        self.assertIn((UNKNOWN_UUIDS[0], "read", "01 02"), observations)
+        self.assertIn((UNKNOWN_UUIDS[1], "notify", "ab cd ef"), observations)
+        self.assertEqual(self.events[-2:], [
+            "unsubscribe:" + UNKNOWN_UUIDS[1], "unsubscribe:" + UNKNOWN_UUIDS[0],
+        ])
+        self.assertEqual(set(self.client.notifications), {const.TX_UUID, const.CF_UUID})
+        self.assertEqual(self.client.writes, [])
+        self.assertTrue(self.hood.available)
+        self.assertTrue(self.hood.state.effect)
+
+    async def test_probe_unavailable_does_not_touch_ble(self):
+        with self.assertRaisesRegex(FakeHAError, "not initialized"):
+            self.start_capture()
+        self.assertEqual(self.events, [])
+        self.assertIsNone(self.hood.diagnostics()["dimming_capture"])
+
+    async def test_probe_missing_and_unsupported_characteristics(self):
+        await self.start_session()
+        del self.client.probe_properties[UNKNOWN_UUIDS[0]]
+        self.client.probe_properties[UNKNOWN_UUIDS[1]] = ["write"]
+        await asyncio.wait_for(self.start_capture(), timeout=1)
+        result = self.hood.diagnostics()["dimming_capture"]
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(UNKNOWN_UUIDS[0] + ":discover", result["errors"])
+        self.assertIn(UNKNOWN_UUIDS[1] + ":read", result["errors"])
+        self.assertIn(UNKNOWN_UUIDS[1] + ":subscribe", result["errors"])
+        self.assertEqual(set(self.client.notifications), {const.TX_UUID, const.CF_UUID})
+        self.assertTrue(self.hood.available)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_probe_failures_are_isolated_and_errors_redacted(self):
+        await self.start_session()
+        original_subscribe = self.client.start_notify
+        original_read = self.client.read_gatt_char
+
+        async def subscribe(uuid, callback):
+            await original_subscribe(uuid, callback)
+            if uuid == UNKNOWN_UUIDS[0]:
+                raise RuntimeError(TEST_ADDRESS)
+
+        async def read(uuid):
+            if uuid == UNKNOWN_UUIDS[0]:
+                raise RuntimeError(TEST_ADDRESS)
+            return await original_read(uuid)
+
+        self.client.start_notify = subscribe
+        self.client.read_gatt_char = read
+        with patch.object(probe, "CAPTURE_SECONDS", 0.04):
+            await asyncio.wait_for(self.start_capture(), timeout=1)
+        result = self.hood.diagnostics()["dimming_capture"]
+        self.assertEqual(result["errors"][UNKNOWN_UUIDS[0] + ":subscribe"]["reason"], "RuntimeError")
+        self.assertIn(UNKNOWN_UUIDS[0] + ":read", result["errors"])
+        self.assertNotIn(TEST_ADDRESS, json.dumps(result))
+        self.assertEqual(set(self.client.notifications), {const.TX_UUID, const.CF_UUID})
+        self.assertEqual(self.client.writes, [])
+        self.assertTrue(self.hood.available)
+        await self.hood.set_fan_level(1)
+        self.assertEqual(self.hood.state.fan_level, 1)
+
+    async def test_probe_serializes_gatt_operations_not_entire_capture(self):
+        await self.start_session()
+        async with self.hood._command_lock:
+            capture = self.start_capture()
+            await checkpoint()
+            self.assertNotIn("subscribe:" + UNKNOWN_UUIDS[0], self.events)
+        await self.wait_for_probe_read()
+        await self.hood.set_effect(True)
+        self.assertTrue(self.hood.state.effect)
+        self.assertFalse(capture.done())
+        self.hood._invalidate()
+        await asyncio.wait_for(capture, timeout=1)
+        self.assertEqual(self.client.writes, [(const.RX_UUID, b"\x08", False)])
+
+    async def test_probe_disconnect_does_not_read_or_subscribe_on_new_session(self):
+        session = await self.start_session()
+        capture = self.start_capture()
+        await self.wait_for_probe_read()
+        callback = self.client.notifications[UNKNOWN_UUIDS[0]]
+        self.client.is_connected = False
+        self.hood._disconnected(self.client)
+        await asyncio.wait_for(session, timeout=1)
+        self.assertTrue(capture.done())
+        result = self.hood.diagnostics()["dimming_capture"]
+        self.assertEqual(result["status"], "session_ended")
+        callback(None, b"\x99")
+        self.assertEqual(self.hood.diagnostics()["dimming_capture"], result)
+        self.assertEqual(self.client.writes, [])
+        self.client = FakeClient(events=self.events)
+        await self.start_session()
+        self.assertEqual(set(self.client.notifications), {const.TX_UUID, const.CF_UUID})
+        self.assertEqual(self.hood.diagnostics()["dimming_capture"], result)
+
+    async def test_probe_unload_unsubscribes_before_disconnect(self):
+        session = await self.start_session()
+        self.hood._task = session
+        capture = self.start_capture()
+        await self.wait_for_probe_read()
+        await asyncio.wait_for(self.hood.stop(), timeout=1)
+        self.assertTrue(capture.done())
+        self.assertEqual(self.events[-4:], [
+            "unsubscribe:" + UNKNOWN_UUIDS[1], "unsubscribe:" + UNKNOWN_UUIDS[0],
+            "disconnect", "unregister",
+        ])
+        self.assertEqual(self.hood.diagnostics()["dimming_capture"]["status"], "session_ended")
+        self.assertEqual(self.client.writes, [])
+
+    async def test_probe_cancel_and_timeout_clean_up(self):
+        await self.start_session()
+        capture = self.start_capture()
+        await self.wait_for_probe_read()
+        capture.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await capture
+        self.assertEqual(self.hood.diagnostics()["dimming_capture"]["status"], "cancelled")
+        self.assertEqual(set(self.client.notifications), {const.TX_UUID, const.CF_UUID})
+        self.assertTrue(self.hood.available)
+
+        async def stalled_read(uuid):
+            await asyncio.Event().wait()
+
+        self.client.read_gatt_char = stalled_read
+        with patch.object(probe, "CAPTURE_SECONDS", 0.06), patch.object(probe, "OPERATION_TIMEOUT", 0.01):
+            await asyncio.wait_for(self.start_capture(), timeout=1)
+        result = self.hood.diagnostics()["dimming_capture"]
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["errors"][UNKNOWN_UUIDS[0] + ":read"]["reason"], "TimeoutError")
+        self.assertTrue(self.hood.available)
+        self.assertEqual(set(self.client.notifications), {const.TX_UUID, const.CF_UUID})
+        self.assertEqual(self.client.writes, [])
+
+    async def test_probe_cancel_before_first_task_step(self):
+        await self.start_session()
+        capture = self.start_capture()
+        capture.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await capture
+        await checkpoint()
+        result = self.hood.diagnostics()["dimming_capture"]
+        self.assertEqual(result["status"], "cancelled")
+        self.assertIsNone(self.hood._dimming_probe)
+        self.assertEqual(set(self.client.notifications), {const.TX_UUID, const.CF_UUID})
+        self.assertEqual(self.client.writes, [])
+
+    async def test_probe_failed_unsubscribe_blocks_repeat_until_reconnect(self):
+        await self.start_session()
+        original = self.client.stop_notify
+
+        async def stop_notify(uuid):
+            if uuid == UNKNOWN_UUIDS[0]:
+                raise RuntimeError("cleanup failed")
+            await original(uuid)
+
+        self.client.stop_notify = stop_notify
+        with patch.object(probe, "CAPTURE_SECONDS", 0.04):
+            await asyncio.wait_for(self.start_capture(), timeout=1)
+        result = self.hood.diagnostics()["dimming_capture"]
+        self.assertEqual(result["status"], "cleanup_failed")
+        self.assertIn(UNKNOWN_UUIDS[0] + ":unsubscribe", result["errors"])
+        self.client.emit(UNKNOWN_UUIDS[0], "99")
+        self.assertEqual(self.hood.diagnostics()["dimming_capture"], result)
+        with self.assertRaisesRegex(FakeHAError, "Reload"):
+            self.start_capture()
+        self.assertTrue(self.hood.available)
+        self.assertEqual(self.client.writes, [])
+
+    async def test_probe_bounded_payload_and_event_buffer(self):
+        await self.start_session()
+        with patch.object(probe, "CAPTURE_SECONDS", 0.06), patch.object(probe, "MAX_EVENTS", 9):
+            capture = self.start_capture()
+            await self.wait_for_probe_read()
+            self.client.emit(UNKNOWN_UUIDS[0], "ab" * 513)
+            for _ in range(20):
+                self.client.emit(UNKNOWN_UUIDS[0], "55")
+            await asyncio.wait_for(capture, timeout=1)
+        result = self.hood.diagnostics()["dimming_capture"]
+        self.assertEqual(len(result["events"]), 9)
+        self.assertGreater(result["dropped_events"], 0)
+        long = next(item for item in result["events"] if item["length"] == 513)
+        self.assertEqual(len(bytes.fromhex(long["hex"])), 512)
+        self.assertEqual(self.client.writes, [])
 
     async def test_local_adapter_selection(self):
         def candidate(path, rssi):

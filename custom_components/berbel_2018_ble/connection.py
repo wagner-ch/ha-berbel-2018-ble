@@ -15,6 +15,7 @@ from .const import (
     FAN_COMMANDS, FAN_SPEED_COUNT, INITIAL_TIMEOUT, LIGHT_CAPABILITIES, LIGHT_TOGGLES,
     LightChannel, RX_UUID, SERVICE_UUID, TX_UUID,
 )
+from .dimming_probe import DimmingProbe
 from .gatt import LocalGatt
 from .protocol import HoodState, decode_cf, decode_tx, local_adapter_path
 
@@ -49,6 +50,10 @@ class BerbelConnection:
         self._changed = asyncio.Event()
         self._session_end = asyncio.Event()
         self._command_lock = asyncio.Lock()
+        self._dimming_probe: DimmingProbe | None = None
+        self._dimming_task: asyncio.Task | None = None
+        self._dimming_result: dict | None = None
+        self._dimming_cleanup_failed_session: asyncio.Event | None = None
 
     @property
     def available(self) -> bool:
@@ -135,6 +140,10 @@ class BerbelConnection:
             _LOGGER.warning("Ignoring invalid Berbel %s packet: %s", kind, raw.hex(" "))
             return
         _LOGGER.debug("Berbel %s: %s", kind, raw.hex(" "))
+        if self._dimming_probe is not None:
+            self._dimming_probe.record_state(
+                TX_UUID if kind == "TX" else CF_UUID, "notify", raw
+            )
         self._publish()
 
     def _disconnected(self, client: BleakClient) -> None:
@@ -209,18 +218,27 @@ class BerbelConnection:
             await self._session_end.wait()
         finally:
             self._invalidate()
-            client, self.client = self.client, None
             try:
-                if client is not None:
+                # The event stops polling; allow the probe to unsubscribe
+                # before dropping the original link and local GATT service.
+                if self._dimming_task is not None:
                     try:
-                        async with asyncio.timeout(12):
-                            await client.disconnect()
-                    except Exception:
-                        _LOGGER.debug("Berbel BLE disconnect failed", exc_info=True)
+                        await asyncio.gather(self._dimming_task, return_exceptions=True)
+                    finally:
+                        self._dimming_task = None
             finally:
-                if self.gatt is not None:
-                    await self.gatt.close()
-                    self.gatt = None
+                client, self.client = self.client, None
+                try:
+                    if client is not None:
+                        try:
+                            async with asyncio.timeout(12):
+                                await client.disconnect()
+                        except Exception:
+                            _LOGGER.debug("Berbel BLE disconnect failed", exc_info=True)
+                finally:
+                    if self.gatt is not None:
+                        await self.gatt.close()
+                        self.gatt = None
 
     async def _run(self) -> None:
         delay = 5
@@ -349,6 +367,53 @@ class BerbelConnection:
 
         await self._command("fan level", prepare)
 
+    def start_dimming_capture(self, entry) -> None:
+        """Explicit one-shot diagnostic on the already initialized session."""
+        client = self.client
+        session_end = self._session_end
+        if client is None or not self.available:
+            raise HomeAssistantError("Berbel is not initialized or connected")
+        if self._dimming_task is not None and not self._dimming_task.done():
+            raise HomeAssistantError("Berbel dimming diagnostics already running")
+        if self._dimming_cleanup_failed_session is session_end:
+            raise HomeAssistantError("Reload Berbel before another diagnostic capture")
+
+        def is_current() -> bool:
+            return self.client is client and self._session_end is session_end
+
+        def is_ready() -> bool:
+            return is_current() and self.available
+
+        probe = DimmingProbe(
+            client, session_end, self._command_lock, is_current, is_ready
+        )
+        self._dimming_probe = probe
+        self._dimming_result = None
+        for uuid, raw in ((TX_UUID, self.tx_raw), (CF_UUID, self.cf_raw)):
+            if raw is not None:
+                probe.record_state(uuid, "initial", bytes.fromhex(raw))
+
+        async def run_capture() -> None:
+            try:
+                await probe.run()
+            finally:
+                self._dimming_result = probe.snapshot()
+                self._dimming_probe = None
+                if probe.cleanup_failed:
+                    self._dimming_cleanup_failed_session = session_end
+
+        self._dimming_task = entry.async_create_background_task(
+            self.hass, run_capture(), name="berbel dimming diagnostics"
+        )
+        def finish_unstarted(_task: asyncio.Task) -> None:
+            if self._dimming_probe is probe:
+                probe.finish_unstarted()
+                self._dimming_result = probe.snapshot()
+                self._dimming_probe = None
+
+        self._dimming_task.add_done_callback(finish_unstarted)
+        _LOGGER.info("Berbel dimming diagnostics started")
+
     def diagnostics(self) -> dict:
         return {
             "adapter_selection": self.adapter,
@@ -365,4 +430,7 @@ class BerbelConnection:
             "cf_count": self.cf_count,
             "state": asdict(self.state) if self.state is not None else None,
             "capabilities": self.config,
+            "dimming_capture": (
+                self._dimming_probe.snapshot() if self._dimming_probe else self._dimming_result
+            ),
         }

@@ -11,9 +11,9 @@ Examples show the version format, not a scheduled release. Keep version progress
 
 ## Existing releases and diagnostic beta
 
-The owner subsequently confirmed v0.3.0 as fully functional and stable on the tested hood. Keep that release stable; the earlier proposed reclassification is obsolete.
+The owner confirmed v0.3.0 as fully functional and stable on the tested hood. It remains a valid stable rollback release; do not reclassify it.
 
-The existing v0.4.0b1 prerelease tag already points to the main commit with manifest version 0.3.0. Do not move or overwrite it. v0.4.0b2 was used for the opt-in diagnostics on `feature/b04-dimming-feedback`; the owner supplied all three captures. The owner accepted the short supervised v0.4.0b3 pulse tests. The owner accepted v0.4.0b4 relative buttons and the 1–8 second action in normal operation. v0.4.0b5 adds the owner-requested estimated brightness slider on the same reviewed branch. Publish it only using the beta channel below; slider behavior and lost-link stop remain unverified.
+The existing v0.4.0b1 prerelease tag already points to the main commit with manifest version 0.3.0. Do not move or overwrite it. v0.4.0b2 was used for the opt-in diagnostics on `feature/b04-dimming-feedback`; the owner supplied all three captures. The owner accepted the short supervised v0.4.0b3 pulse tests. The owner accepted v0.4.0b4 relative buttons and the 1–8 second action in normal operation. The owner installed v0.4.0b5 and accepted its estimated brightness sliders in normal use. PR #6 promotes the same implementation to v0.4.0. The stable release is pending the owner's merge and explicit stable workflow dispatch. Do not retag or overwrite any beta. Brightness estimates may drift, and a disconnected stop remains unverified; both limitations remain documented.
 
 ## Publish future releases
 

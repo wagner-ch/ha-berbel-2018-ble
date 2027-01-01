@@ -59,7 +59,7 @@ Stable users do not need to change anything. For beta testing, find the HACS-man
 
 Refresh repository information, install the desired test version and restart HA. Turn the switch **off** to return to stable-only update checks; if already running a beta, explicitly redownload the desired stable release and restart. Beta versions require supervised hardware validation. See [HACS update instructions](https://www.hacs.dev/docs/use/update/) and [release maintainer workflow](RELEASES.md).
 
-**Release note:** v0.3.0 is the preceding stable release. The owner accepted normal operation of the v0.4.0b4 relative dimming controls and subsequently reported that the v0.4.0b5 brightness sliders work perfectly on the tested hood. v0.4.0 is the release-ready promotion of that tested implementation, with a nine-level **estimated** brightness slider for supported lights. Actual brightness feedback and guaranteed stop on lost Bluetooth connection remain unavailable. Install the latest published stable release; see [RELEASES.md](RELEASES.md) for publication and beta channels.
+**Release note:** v0.5.0 promotes the owner-accepted v0.5.0b3 lift buttons to stable, retaining the fan, lights and estimated brightness controls of v0.4.0. The lift has no physical position/movement feedback; brightness remains estimated and stopping via Bluetooth cannot be guaranteed on a lost connection. Install the latest published stable release; see [RELEASES.md](RELEASES.md) for publication and beta channels.
 
 For manual updates, replace only the `berbel_2018_ble` component directory with the selected version, keeping the backup outside `custom_components`, and restart HA. Avoid mixing HACS and manual updates. To roll back, reinstall the known-good version (or restore the saved directory) and restart. Never touch the separate newer-hood integration.
 
@@ -71,11 +71,12 @@ The HA domain is now `berbel_2018_ble`: it must match the installed directory, a
 
 - One hood, one local adapter, one fan entity (four ordinary levels and power), and separate on/off lights: cooktop, effect/normal, and optional ceiling/ambience.
 - Estimated brightness sliders on supported existing lights, relative Dim buttons and a 1–8-second dimming action.
+- Lift up, Lift down and Lift stop buttons on lift-equipped hoods (v0.5.0).
 - Live TX/CF decoding and downloadable integration diagnostics (including fan level and the cooktop/effect/ceiling state bits).
 - Connection retries with backoff, notification-confirmed state and unload cleanup.
 - No state change on startup. If turning the light on/off is unnecessary, no command is sent. If a command fails or is unconfirmed, it is **not repeated**; the integration reconnects and reads actual state via fresh notifications.
 
-v0.4.0 adds estimated brightness sliders and relative Dim buttons to the on/off lights of v0.3.0. Lift remains unsupported. The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood and reported successful HACS installation for the v0.2.1 packaging work. The owner subsequently reported v0.3.0 fully functional and stable on the tested hood, including the three-light integration. Individual TX captures were not supplied. Normal BLE dimming pulses and physical stop were owner-confirmed on this hood, including an approximately eight-second full sweep. The owner accepted the estimated brightness sliders in v0.4.0b5; no separate trace of each slider test was supplied. Disconnect-stop behavior remains unverified and the owner acknowledged this limitation. See ROADMAP.md B04 for evidence and acceptance. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
+v0.4.0 adds estimated brightness sliders and relative Dim buttons to the on/off lights of v0.3.0. v0.5.0 adds three lift buttons, accepted by the owner in v0.5.0b3 after supervised BLE validation in v0.5.0b2 (see below). The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood and reported successful HACS installation for the v0.2.1 packaging work. The owner subsequently reported v0.3.0 fully functional and stable on the tested hood, including the three-light integration. Individual TX captures were not supplied. Normal BLE dimming pulses and physical stop were owner-confirmed on this hood, including an approximately eight-second full sweep. The owner accepted the estimated brightness sliders in v0.4.0b5; no separate trace of each slider test was supplied. Disconnect-stop behavior remains unverified and the owner acknowledged this limitation. See ROADMAP.md B04 for evidence and acceptance. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
 
 ## Light control (B03)
 
@@ -93,7 +94,7 @@ For hardware acceptance, install the candidate release via HACS (or the candidat
 
 The owner confirmed that switching a light off and back on resets it to maximum brightness, with the next dimming direction always down. A remote long press from off only turns the light on; continuing to hold does not begin a ramp. This permits an explicitly **estimated** nine-level model: level 1 at minimum, level 9 at maximum, mapped to HA brightness 1–255. Each supported light uses its existing entity and has its own fractional ramp estimate and next direction. No separate helper entity is needed.
 
-After updating and restarting, turn each already-on light off and back on once. Open the existing light entity’s **More info** dialog to find its standard HA brightness slider when CF indicates a dimmer (for ceiling, presence is the only available flag). No new slider entities are created: the fan, three light entities and three Dim buttons remain seven entities on a fully equipped hood. The Dim buttons are relative pulse controls, not sliders. A normal turn-on from off resets the estimate to 9/down; specifying brightness from off turns it on, waits for TX confirmation and briefly settles before dimming. Setting a level already estimated is a no-op. If the next direction is wrong, the integration uses a 0.5-second priming pulse, a 0.3-second neutral gap and a second pulse corrected for the first movement. It models automatic reversal at the endpoints. Every pulse is bounded by 8 seconds.
+After updating and restarting, turn each already-on light off and back on once. Open the existing light entity’s **More info** dialog to find its standard HA brightness slider when CF indicates a dimmer (for ceiling, presence is the only available flag). No new slider entities are created: the existing fan, three light entities and three Dim buttons are unchanged. Lift-equipped hoods have three additional lift buttons in v0.5.0. The Dim buttons are relative pulse controls, not sliders. A normal turn-on from off resets the estimate to 9/down; specifying brightness from off turns it on, waits for TX confirmation and briefly settles before dimming. Setting a level already estimated is a no-op. If the next direction is wrong, the integration uses a 0.5-second priming pulse, a 0.3-second neutral gap and a second pulse corrected for the first movement. It models automatic reversal at the endpoints. Every pulse is bounded by 8 seconds.
 
 Example using the standard HA light action (replace the entity ID with yours):
 
@@ -131,6 +132,33 @@ data:
 Allowed lights: `cooktop`, `effect`, `ceiling`. Duration: **1, 2, 3, 4, 5, 6, 7 or 8 seconds**, default 1 when omitted. Each pulse follows the hood's own direction; holding longer can reach a limit and reverse. The duration is a bounded host-side estimate, not a brightness percentage. Since v0.4.0b5 it also updates a previously established brightness estimate, but cannot establish one from an unknown starting point.
 
 **Dimming limitation:** on an unfamiliar hood, start with the one-second buttons and gradually verify longer durations. Keep the physical remote nearby; avoid unattended dimming and never deliberately interrupt Bluetooth during a pulse. A same-light HA off request interrupts the pulse, attempts the paired stop, then issues the ordinary confirmed off if still connected. A lost BLE link may prevent the stop entirely. A busy dimming request is rejected rather than queued, and no automatic retries occur. If dimming continues unexpectedly, use the remote to stop/switch off the light, then reload after checking the lamp. The diagnostics `last_dimming_pulse` records submitted start/stop writes, not physical stop confirmation. The original `test_dimming_pulse` action still accepts 0.5, 1 and 2 seconds.
+
+## Lift control (v0.5.0; accepted in v0.5.0b3)
+
+The hood device exposes three additional buttons when its initialized configuration reports lift support: **Lift up**, **Lift down** and **Lift stop**. These use the same BLE command path as the v0.5.0b2 supervised test action, which the owner successfully tested in both directions. The hood slows automatically approximately 5–10 cm before its calibrated upper or lower endpoint and stops autonomously. Repeated same-direction HA requests are no-ops; opposite-direction requests reverse travel. Stop clears the currently selected direction. There is no software travel timer. The owner reported that the native lift buttons work perfectly in v0.5.0b3; v0.5.0 uses the same implementation.
+
+On a fully equipped hood, the three new buttons bring the total to ten entities (fan, three lights, three Dim buttons, three Lift buttons). **There is no cover slider or motor-motion/position sensor.** TX reports the selected direction, not actual motion; the down selection can remain set after the hood has reached its limit. Stop is available when a known direction is selected and can clear the latch even at an endpoint. Without a selected direction, reserved state, missing capability, disconnected/uninitialized session or uncertain delivery, there is no safe guessed stop command.
+
+Keep the hood in view, travel area clear and physical remote at hand. **Do not automate lift movements or rely on HA as an emergency stop.** A busy request is rejected instead of queued, and a lost link can prevent stop. If a command fails or the hood behaves unexpectedly, use the physical remote as needed, check the hood and reload before testing again. No automatic movement, stop or resend is issued at startup, reconnect or unload.
+
+### Supervised hardware regression checklist
+
+1. Install the release or candidate and restart Home Assistant. The three Lift buttons should appear on a hood with lift support, without changing its existing entities.
+2. Start from the top with neither direction selected. Press Lift down and then Lift stop during travel; verify physical stop. Repeat for upward travel.
+3. Verify opposite-direction reversal and no change on repeated same-direction requests. Verify normal endpoint slowdown/stop and selection clearing at the endpoint.
+4. Check that the physical remote updates the selection and Stop availability when TX changes. Test reload while the hood is stationary: no movement should start. Check the existing lights and fan.
+5. Supply observations and debug logs if anything differs. Never deliberately disconnect while the lift is moving or obstruct it.
+
+The original admin-only test action remains available for supervised diagnostics in **Developer tools → Actions**:
+
+```yaml
+action: berbel_2018_ble.test_lift_command
+data:
+  command: down
+  supervised: true
+```
+
+Allowed commands: `up`, `down`, `stop`. The action and buttons share all command checks and recovery behavior. Matching TX confirms direction selection only, not physical movement or stop.
 
 ## Fan control and regression testing
 

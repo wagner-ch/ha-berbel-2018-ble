@@ -68,6 +68,20 @@ class PackagingTests(unittest.TestCase):
                 self.assertTrue(metadata["entity"]["button"]["dim_" + channel]["name"])
         self.assertIn("Platform.BUTTON", (PACKAGE / "__init__.py").read_text())
 
+    def test_supervised_lift_action_metadata(self):
+        self.assertIn("test_lift_command:", (PACKAGE / "services.yaml").read_text())
+        for path in ("strings.json", "translations/en.json"):
+            metadata = json.loads((PACKAGE / path).read_text())["services"]["test_lift_command"]
+            self.assertEqual(set(metadata["fields"]), {"command", "supervised"})
+            self.assertIn("never automate", metadata["description"].lower())
+            self.assertIn("not actual motion", metadata["description"].lower())
+
+    def test_lift_button_metadata(self):
+        for path in ("strings.json", "translations/en.json"):
+            metadata = json.loads((PACKAGE / path).read_text())["entity"]["button"]
+            for command in ("up", "down", "stop"):
+                self.assertEqual(metadata["lift_" + command]["name"], "Lift " + command)
+
     def test_brightness_calibration_metadata(self):
         for path in ("strings.json", "translations/en.json"):
             metadata = json.loads((PACKAGE / path).read_text())

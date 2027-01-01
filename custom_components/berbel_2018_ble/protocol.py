@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from .const import FAN_SPEED_COUNT
+from .const import FAN_SPEED_COUNT, LiftSelection
 
 
 @dataclass(frozen=True)
@@ -14,6 +14,7 @@ class HoodState:
     circulation: bool
     lift_up: bool
     lift_down: bool
+    lift_selection: LiftSelection
     effect: bool
     rgb: bool
     fat_filter: bool
@@ -27,15 +28,16 @@ def decode_tx(payload: bytes) -> HoodState:
         raise ValueError(f"Short TX packet: {len(payload)} bytes")
     value = int.from_bytes(payload[:3], "little")
     level = value & 7
-    lift = (value >> 7) & 3
+    lift = LiftSelection((value >> 7) & 3)
     return HoodState(
         fan_level=level if level <= 5 else None,
         cooktop=bool(value & (1 << 3)),
         coal_filter=bool(value & (1 << 4)),
         trailing=bool(value & (1 << 5)),
         circulation=bool(value & (1 << 6)),
-        lift_up=lift == 1,
-        lift_down=lift == 2,
+        lift_up=lift == LiftSelection.UP,
+        lift_down=lift == LiftSelection.DOWN,
+        lift_selection=lift,
         effect=bool(value & (1 << 9)),
         rgb=bool(value & (1 << 10)),
         fat_filter=bool(value & (1 << 11)),

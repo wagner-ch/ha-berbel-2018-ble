@@ -1,4 +1,4 @@
-"""Integration actions for relative dimming and diagnostics."""
+"""Integration actions for relative dimming, supervised lift testing and diagnostics."""
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntryState
@@ -6,7 +6,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.service import async_register_admin_service
 
-from .const import DIM_DEFAULT_SECONDS, DIM_SECONDS, DIM_TEST_SECONDS, DOMAIN, LightChannel
+from .const import DIM_DEFAULT_SECONDS, DIM_SECONDS, DIM_TEST_SECONDS, DOMAIN, LiftCommand, LightChannel
 
 
 @callback
@@ -42,6 +42,21 @@ def async_setup_services(hass: HomeAssistant) -> None:
             entry, LightChannel(call.data["light"]), call.data["seconds"]
         )
 
+    async def test_lift_command(call: ServiceCall) -> None:
+        if call.data["supervised"] is not True:
+            raise ServiceValidationError(
+                "Confirm that the lift path is clear, you are watching the hood and have the remote"
+            )
+        entry = loaded_entry()
+        await entry.runtime_data.test_lift_command(LiftCommand(call.data["command"]))
+
+    async_register_admin_service(
+        hass, DOMAIN, "test_lift_command", test_lift_command,
+        schema=vol.Schema({
+            vol.Required("command"): vol.In([command.value for command in LiftCommand]),
+            vol.Required("supervised"): bool,
+        }),
+    )
     async_register_admin_service(
         hass, DOMAIN, "dim_light", dim_light,
         schema=vol.Schema({

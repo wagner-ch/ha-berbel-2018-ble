@@ -1,6 +1,6 @@
 # Incremental development roadmap
 
-Current baseline: **v0.4.0 release candidate, owner accepted the v0.4.0b5 implementation** (v0.3.0 is the preceding stable release; v0.2.1 HACS installation and v0.2.0 fan/effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
+Current baseline: **v0.5.0 release-ready, owner accepted the v0.5.0b3 lift controls; v0.4.0 is the latest published stable until owner release** (v0.3.0 is the preceding stable release; v0.2.1 HACS installation and v0.2.0 fan/effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
 
 | Task | Target | Status | Outcome |
 |---|---|---|---|
@@ -8,8 +8,8 @@ Current baseline: **v0.4.0 release candidate, owner accepted the v0.4.0b5 implem
 | B02 | v0.2.0 | Done; owner reports all tests succeeded | Fan on/off and ordinary speed control |
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
-| B04 | v0.4.0 | Done; owner accepted v0.4.0b5; stable release pending | Three dimmable lights |
-| B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
+| B04 | v0.4.0 | Done; owner accepted v0.4.0b5; v0.4.0 published | Three dimmable lights |
+| B05 | v0.5.0 | Done; owner accepted v0.5.0b3; stable v0.5.0 ready for merge and release | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
 
@@ -114,7 +114,7 @@ The owner reported v0.3.0 fully functional and stable after the earlier update i
 
 ## B04 — Dimming (done; owner accepted)
 
-Target v0.4.0. Branch `feature/b04-dimming-feedback` (PR #6). v0.4.0b2 read-only captures completed; v0.4.0b3 short start/stop tests were accepted on the owner's hood. v0.4.0b4 relative buttons/action were accepted. The owner subsequently confirmed that the v0.4.0b5 estimated brightness sliders work perfectly in HA. B04 is complete on the tested hood, pending the owner's merge and publication of v0.4.0. This is acceptance of the estimated control implementation, not proof of actual brightness feedback or fail-safe stop on disconnect.
+Target v0.4.0. Branch `feature/b04-dimming-feedback` (PR #6). v0.4.0b2 read-only captures completed; v0.4.0b3 short start/stop tests were accepted on the owner's hood. v0.4.0b4 relative buttons/action were accepted. The owner subsequently confirmed that the v0.4.0b5 estimated brightness sliders work perfectly in HA. B04 is complete on the tested hood; the owner merged PR #6 and published v0.4.0. This is acceptance of the estimated control implementation, not proof of actual brightness feedback or fail-safe stop on disconnect.
 
 ### B04-A — Supervised evidence collection
 
@@ -167,21 +167,33 @@ Record per-light observations (including lack of change):
 - Test all nine levels/directions, timing correction, endpoint reversal, per-light state/capability, off/unknown/reconnect, no startup actions, cancellation during a pulse or gap, and fan/light regressions; test actual sliders on the owner's hood as in README.md.
 - Report precisely that brightness is estimated and can drift after manual dimming/latency; stop still cannot be guaranteed on lost link. No stable publication without owner acceptance of the slider and failure limitations.
 
-### B04 stable acceptance (complete; publication pending)
+### B04 stable acceptance (complete; published)
 
 - The owner accepted normal BLE dimming in b3 and b4, including stable brightness after stop, an approximately eight-second traversal and the acknowledged lost-link stop limitation.
 - The owner installed v0.4.0b5, located the brightness controls in the existing light entity details and reported that they work perfectly. This is the owner's overall hardware acceptance, not independent documentation of every individual test sequence or timing measurement.
 - The accepted b5 implementation passed 99 automated tests, including the nine-level model, direction correction, serialization, interruption and regressions. Brightness remains a timer-based estimate; physical-remote dimming while on is not observable. Off/on recalibrates; lost BLE connection may prevent stop. Do not claim physical brightness feedback or a guaranteed fail-safe.
-- Promote the accepted b5 implementation as v0.4.0 with no runtime changes. The owner will merge PR #6 and publish the stable release using the release workflow. The supervised hardware checklist remains available for regression checks and compatibility testing on other models.
-- B05 remains a separate, explicitly authorized task, blocked on supervised lift safety verification; no lift implementation or testing is part of B04.
+- Promote the accepted b5 implementation as v0.4.0 with no runtime changes. The owner merged PR #6 and published the stable v0.4.0 release. The supervised hardware checklist remains available for regression checks and compatibility testing on other models.
+- B05 is a separate task, now explicitly authorized by the owner; no lift implementation or testing is part of B04.
 
 ## B05 — Lift (evidence and human supervision first)
 
-Up/down source bytes 0a/0b; TX movement field bits 7–8; no verified stop/position/limits. Determine whether each command moves once, latches, or toggles and whether the physical remote/app has a separate stop action. The owner must supervise all movements, with path unobstructed and physical remote available. Never move at startup/reconnect/unload or in background tests. No automatic retries.
+Target v0.5.0. Branch `feature/b05-lift-control`, based on published v0.4.0. B05 is complete for normal operation on the tested hood; release promotion pending owner merge and publication.
 
-Only after evidence: possibly expose a cover entity with only supported movement features, or explicit directional actions if a cover would misrepresent behavior. Never implement percentage position, stop button or open/closed state without corresponding confirmed semantics. If a safe movement interface cannot be established, leave lift unsupported.
+### B05-A — Owner observations and passive verification (v0.5.0b1)
 
-**Acceptance:** physical direction and cancellation/end behavior proven; actual notifications reflect movement; concurrent commands cannot conflict; no autonomous moves; clear limitations; owner signs off.
+Complete for direction-selection semantics on the owner's hood. The physical remote stops on repeated same-direction presses during motion and reverses on opposite-direction presses. The passive TX capture establishes that bits 7–8 represent a direction latch, not motor motion: they can remain set after reaching the lower endpoint. See PROTOCOL.md B05 for anonymized frames. CF bit 3 indicates lift support. No position or endpoint signal, upper endpoint TX sequence or lost-link motor behavior is established.
+
+### B05-B — Supervised BLE command validation (v0.5.0b2)
+
+Expose only the admin test action `berbel_2018_ble.test_lift_command` with explicit `supervised: true`. Use the source-derived up/down bytes (0a/0b) and the existing shared lock and current-session notification confirmation. Up/down requests already selected are no-ops; stop sends the currently selected direction's byte to clear its latch. Reject no selection for stop, reserved selection, missing CF lift capability, unready session and busy state. A failed or unconfirmed write is never retried; block further lift tests until the owner checks the hood and reloads. No commands on startup, disconnect, reconnect or unload.
+
+**Acceptance:** Follow README's supervised hardware regression checklist. Record physical response, matching TX selection, same-direction stop (both ways), reversals, and normal endpoint behavior. Keep the movement area clear and physical remote available. Do not deliberately disconnect or obstruct the lift. Do not proceed if stop fails or the motor behaves unexpectedly. Existing fan/light/dimming operations must remain functional. Owner accepted normal BLE operation in v0.5.0b2: both directions, physical stop, reversal, repeated same-direction request without change, slowing approximately 5–10 cm before either calibrated endpoint, and autonomous stop at both endpoints. No new TX traces or lost-link tests were supplied; the 109 offline tests passed. B05-B is complete for the tested hood.
+
+### B05-C — Native buttons (v0.5.0b3)
+
+Add Lift up / Lift down / Lift stop buttons to the existing device, created once when initialized CF reports lift support. Reuse the hardware-accepted b2 command path, preserving the supervised test action, direction latch, no-op for repeated direction, shared lock, same-session TX confirmation and uncertainty block. Stop is available only when a direction is selected; all controls are unavailable for missing capability, disconnected/unready or reserved selection, or uncertain commands. A busy request is rejected; the normal physical remote remains the fallback. No new position estimate, cover state, movement sensor, autonomous timed travel, retry or automatic stop. Existing diagnostics show the selected direction rather than physical movement.
+
+**Acceptance:** The owner installed v0.5.0b3, reported that the lift buttons work perfectly, and requested promotion to stable v0.5.0. This is overall normal-operation hardware acceptance on the owner's hood, not a separate trace for every regression case. The 115 offline tests passed for b3. Preserve the README supervised regression checklist for future upgrades and other hoods. Unknown physical movement, position, endpoint feedback and disconnect-stop behavior remain documented limits. Stable promotion changes only documentation and manifest version, not runtime implementation.
 
 ## B06 — Additional features
 

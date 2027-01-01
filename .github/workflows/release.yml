@@ -1,0 +1,75 @@
+name: Publish beta or stable release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel
+        required: true
+        type: choice
+        options:
+          - beta
+          - stable
+        default: beta
+      hardware_accepted:
+        description: Owner has completed hardware acceptance for this stable release
+        type: boolean
+        default: false
+
+# Never publish on a push or pull request. Only an explicit maintainer dispatch.
+permissions:
+  contents: read
+
+concurrency:
+  group: berbel-publish-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate release channel and manifest version
+        id: version
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          HARDWARE_ACCEPTED: ${{ inputs.hardware_accepted }}
+        run: |
+          set -euo pipefail
+          tag=$(python scripts/release_version.py --channel "$CHANNEL" --ref "$GITHUB_REF" --hardware-accepted "$HARDWARE_ACCEPTED")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Run offline tests
+        run: python -m unittest discover -s tests -v
+      - name: Check Python syntax
+        run: python -m compileall -q custom_components/berbel_2018_ble scripts
+      - name: Build and verify manual-install ZIP
+        run: python scripts/build_package.py
+      - name: Publish versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          asset="dist/berbel_2018_ble-${TAG#v}.zip"
+          test -f "$asset"
+          # Atomically create a new tag pointing to the tested commit.
+          # An existing tag causes failure; never move or overwrite a tag.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" > /dev/null
+          if [[ "$CHANNEL" == beta ]]; then
+            gh release create "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --prerelease --latest=false --title "Berbel 2018 BLE $TAG (beta)" \
+              --notes "Test release: physical hardware acceptance is pending. Use only if you have opted into testing." --generate-notes
+          else
+            gh release create "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --latest --title "Berbel 2018 BLE $TAG" --generate-notes
+          fi

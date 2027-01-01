@@ -104,6 +104,14 @@ Add cooktop (`09`, TX bit 3) and ceiling/ambience (`0d`, TX bit 19). The user's 
 
 **Additional release preparation:** owner requested a permissive open-source license and repository topics; use MIT with notices and preserve it in the runtime package. The provenance review is documented in THIRD_PARTY_NOTICES.md. No proprietary app code, vendor artwork, other integration code or dependencies are redistributed. Do not rewrite prior history or release tags without explicit approval.
 
+## B03-P — Install updates and test prereleases through HACS
+
+The owner reports the B03 PR is merged but hardware testing is still pending and HA did not yet offer the update. GitHub has a published v0.3.0 stable release, which requires reclassification as a prerelease by the owner; v0.2.1 remains the accepted baseline. See [RELEASES.md](RELEASES.md) for the correction and version policy. Use HACS's existing update entity and opt-in prerelease switch, not a second integration or an in-process downloader.
+
+- Add an explicitly dispatched release workflow, validated beta/stable manifest versions, tests and user documentation. No runtime changes and no automatic publication on merge.
+- Beta may be published from a reviewed feature branch; stable only from main, with explicit hardware acceptance and full offline checks. Preserve existing tags and release assets.
+- The owner verifies HACS update detection, beta installation and return to stable, Core restart, stable entity identity and normal fan/effect behavior. B03 physical acceptance remains independently pending. No new release or tag is published without approval.
+
 ## B04 — Dimming (evidence first)
 
 Branch: `feature/b04-dimming`, starting from the accepted v0.3.0 main independently of PR #4. Target v0.4.0; no new manifest version or release publication in the evidence-only phase.

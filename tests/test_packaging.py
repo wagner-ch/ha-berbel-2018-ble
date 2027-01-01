@@ -28,7 +28,7 @@ class PackagingTests(unittest.TestCase):
         self.assertFalse(hacs.get("content_in_root", False))
         self.assertFalse(hacs.get("zip_release", False))
         self.assertEqual(manifest["domain"], PACKAGE.name)
-        self.assertRegex(manifest["version"], r"^\d+\.\d+\.\d+$")
+        self.assertRegex(manifest["version"], r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:b[1-9][0-9]*)?$")
         self.assertEqual(manifest["documentation"], REPOSITORY + "#readme")
         self.assertEqual(manifest["issue_tracker"], REPOSITORY + "/issues")
         self.assertTrue(manifest["codeowners"])

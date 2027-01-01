@@ -1,6 +1,6 @@
 # Incremental development roadmap
 
-Current baseline: **v0.4.0 release candidate, owner accepted the v0.4.0b5 implementation** (v0.3.0 is the preceding stable release; v0.2.1 HACS installation and v0.2.0 fan/effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
+Current baseline: **v0.4.0 published stable, owner accepted the v0.4.0b5 implementation** (v0.3.0 is the preceding stable release; v0.2.1 HACS installation and v0.2.0 fan/effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
 
 | Task | Target | Status | Outcome |
 |---|---|---|---|
@@ -8,8 +8,8 @@ Current baseline: **v0.4.0 release candidate, owner accepted the v0.4.0b5 implem
 | B02 | v0.2.0 | Done; owner reports all tests succeeded | Fan on/off and ordinary speed control |
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
-| B04 | v0.4.0 | Done; owner accepted v0.4.0b5; stable release pending | Three dimmable lights |
-| B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
+| B04 | v0.4.0 | Done; owner accepted v0.4.0b5; v0.4.0 published | Three dimmable lights |
+| B05 | v0.5.0 | B05-A evidence collection started; control blocked pending verification | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
 
@@ -114,7 +114,7 @@ The owner reported v0.3.0 fully functional and stable after the earlier update i
 
 ## B04 — Dimming (done; owner accepted)
 
-Target v0.4.0. Branch `feature/b04-dimming-feedback` (PR #6). v0.4.0b2 read-only captures completed; v0.4.0b3 short start/stop tests were accepted on the owner's hood. v0.4.0b4 relative buttons/action were accepted. The owner subsequently confirmed that the v0.4.0b5 estimated brightness sliders work perfectly in HA. B04 is complete on the tested hood, pending the owner's merge and publication of v0.4.0. This is acceptance of the estimated control implementation, not proof of actual brightness feedback or fail-safe stop on disconnect.
+Target v0.4.0. Branch `feature/b04-dimming-feedback` (PR #6). v0.4.0b2 read-only captures completed; v0.4.0b3 short start/stop tests were accepted on the owner's hood. v0.4.0b4 relative buttons/action were accepted. The owner subsequently confirmed that the v0.4.0b5 estimated brightness sliders work perfectly in HA. B04 is complete on the tested hood; the owner merged PR #6 and published v0.4.0. This is acceptance of the estimated control implementation, not proof of actual brightness feedback or fail-safe stop on disconnect.
 
 ### B04-A — Supervised evidence collection
 
@@ -167,21 +167,33 @@ Record per-light observations (including lack of change):
 - Test all nine levels/directions, timing correction, endpoint reversal, per-light state/capability, off/unknown/reconnect, no startup actions, cancellation during a pulse or gap, and fan/light regressions; test actual sliders on the owner's hood as in README.md.
 - Report precisely that brightness is estimated and can drift after manual dimming/latency; stop still cannot be guaranteed on lost link. No stable publication without owner acceptance of the slider and failure limitations.
 
-### B04 stable acceptance (complete; publication pending)
+### B04 stable acceptance (complete; published)
 
 - The owner accepted normal BLE dimming in b3 and b4, including stable brightness after stop, an approximately eight-second traversal and the acknowledged lost-link stop limitation.
 - The owner installed v0.4.0b5, located the brightness controls in the existing light entity details and reported that they work perfectly. This is the owner's overall hardware acceptance, not independent documentation of every individual test sequence or timing measurement.
 - The accepted b5 implementation passed 99 automated tests, including the nine-level model, direction correction, serialization, interruption and regressions. Brightness remains a timer-based estimate; physical-remote dimming while on is not observable. Off/on recalibrates; lost BLE connection may prevent stop. Do not claim physical brightness feedback or a guaranteed fail-safe.
-- Promote the accepted b5 implementation as v0.4.0 with no runtime changes. The owner will merge PR #6 and publish the stable release using the release workflow. The supervised hardware checklist remains available for regression checks and compatibility testing on other models.
-- B05 remains a separate, explicitly authorized task, blocked on supervised lift safety verification; no lift implementation or testing is part of B04.
+- Promote the accepted b5 implementation as v0.4.0 with no runtime changes. The owner merged PR #6 and published the stable v0.4.0 release. The supervised hardware checklist remains available for regression checks and compatibility testing on other models.
+- B05 is a separate task, now explicitly authorized by the owner; no lift implementation or testing is part of B04.
 
 ## B05 — Lift (evidence and human supervision first)
 
-Up/down source bytes 0a/0b; TX movement field bits 7–8; no verified stop/position/limits. Determine whether each command moves once, latches, or toggles and whether the physical remote/app has a separate stop action. The owner must supervise all movements, with path unobstructed and physical remote available. Never move at startup/reconnect/unload or in background tests. No automatic retries.
+Target v0.5.0. Branch `feature/b05-lift-control`, based on published v0.4.0. Only B05-A is started. No lift commands have been added to the integration.
 
-Only after evidence: possibly expose a cover entity with only supported movement features, or explicit directional actions if a cover would misrepresent behavior. Never implement percentage position, stop button or open/closed state without corresponding confirmed semantics. If a safe movement interface cannot be established, leave lift unsupported.
+### B05-A — Owner observations and passive verification
 
-**Acceptance:** physical direction and cancellation/end behavior proven; actual notifications reflect movement; concurrent commands cannot conflict; no autonomous moves; clear limitations; owner signs off.
+Source-derived RX candidates are `0a` (up) and `0b` (down); TX bits 7–8 encode reported movement, CF bit 3 indicates lift capability. No absolute position or endpoint status is established. The owner reported normal button operation: downward movement continues to the installation-calibrated lower setpoint; pressing down again during downward movement stops; pressing up during downward movement stops and reverses upward. Upward movement continues to its calibrated upper setpoint and slows approximately 10 cm before that setpoint. See PROTOCOL.md B05. This is observed physical behavior, not verification of the BLE command bytes.
+
+Before implementing write controls:
+- Confirm whether pressing up again while traveling upward stops it, and whether pressing down during upward travel reverses it. Clarify whether the observations came from the physical remote or original app.
+- Use the existing v0.4.0 integration's **Enable debug logging**, with the hood connected, and ordinary remote controls under direct supervision. Keep the movement area clear and remote/normal stop control available. Record a stationary starting frame, down movement and same-direction stop, up movement and same-direction stop (if known), and normal arrival at each calibrated endpoint. Record the time of each button press and observed motion. No deliberate disconnect, no obstruction tests, no configuration changes or guessed BLE writes.
+- Compare TX movement-field changes with observed direction and stopped state. Verify CF lift capability in downloaded diagnostics. An idle-looking field must not be interpreted as a known absolute position or confirmed endpoint; reserved field value 3 must not authorize a stop command.
+- If the evidence supports a supervised BLE beta, validate only the source-derived up/down bytes one at a time using the existing initialized connection and common command lock. The owner performs the tests in view of the hood. No automatic retries, no movement on startup/reconnect/unload, no timed or unattended lift operations, and no experimental movements when state is unknown.
+
+### B05-B — Proposed interface (pending evidence)
+
+Prefer clear Lift up / Lift down / Stop controls and actual reported motion state over an absolute-position slider. If same-direction stop semantics are established for both directions via BLE, choose the stop byte only from a fresh unambiguous moving state while holding the existing command lock; never send a guessed stop when idle or unknown. Do not equate any acknowledged write with mechanical motion or infer an endpoint solely from stopped movement. If a cover entity is appropriate after verification, expose only supported movement features; no position percentage or fictitious open/closed state.
+
+**Acceptance:** physical direction and cancellation/end behavior proven; actual notifications reflect movement; concurrent commands cannot conflict; no autonomous moves; clear limitations; owner signs off. If safe stop or direction state cannot be established, leave command controls unsupported. No beta release until the next evidence-driven implementation is approved.
 
 ## B06 — Additional features
 

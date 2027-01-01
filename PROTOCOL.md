@@ -219,12 +219,26 @@ State updates are explicitly estimates, independent from authoritative TX on/off
 
 The owner installed v0.4.0b5 in Home Assistant, found the slider in the existing light entity's More info view, and reported that it works perfectly. The owner requested promotion to stable v0.4.0. This records overall normal-operation hardware acceptance on the owner's hood; individual slider sequences, exact brightness measurements, reversal/latency at endpoints and disconnected stop were not independently logged or proven. The 99 offline automated tests passed for the accepted b5 code. The stable release must retain the same runtime implementation and limitations: estimated brightness/direction, no observable dimming feedback from the physical remote while the light is on, explicit off/on resynchronization, bounded pulses and uncertain-stop recovery. No new protocol claims or lift commands follow from this acceptance.
 
+## B05 — Lift evidence (initial observations)
+
+The Android 2018 delegate maps `HaubeAuf` to RX `0a` and `Haube-Ab` to RX `0b`. The app decodes the two-bit TX field at offsets 7–8: value 1 (bit 7 set, bit 8 clear) reports up, value 2 (bit 7 clear, bit 8 set) reports down; value 0 reports neither. Value 3 also results in neither flag in the app, but its meaning is not established and must not be treated as an authoritative stopped state. CF bit 3 reports lift capability. These are source-derived mappings, not yet hardware-verified control bytes or a measured lift position.
+
+The owner reports the following normal lift-button behavior on the installed hood:
+- Press down: movement continues to a lower setpoint calibrated at installation.
+- Press down during downward movement: it stops.
+- Press up during downward movement: it stops descending and starts going up.
+- Upward movement continues to its upper setpoint, slowing approximately 10 cm before arrival.
+
+The opposite-direction reversal while ascending and repeated up to stop ascending are still to be confirmed. Control-source equivalence between the ordinary buttons and the BLE smartphone protocol has not been demonstrated. The physical reports suggest latched movement and a direction-dependent stop, but no dedicated stop byte, absolute position, endpoint signal or lost-link motor behavior is verified.
+
+Passive TX/CF capture with v0.4.0's existing debug logging and the normal physical remote is the next step (see ROADMAP.md). At rest, the absence of both movement flags is insufficient to identify the hood's actual height or whether it is at a calibrated endpoint. Motor control remains disabled in this phase.
+
 ## Open questions / verification work
 
 - Fan levels and off: owner accepted 00–04 in v0.2.0. After-run configurations beyond the tested hood and command 05 remain unverified. Do not assume 05 is a normal selectable speed or that a successful write alone stops the fan.
 - Full light actions: v0.3.0 exposes 09 and 0d using the independently decoded TX bits and shared confirmation lock. Owner reported v0.3.0 fully functional and stable; retain the individual hardware checklist for regression tests. No separate TX captures were supplied. CF bit 2 gates ceiling presence, CF bit 0 gates effect support; cooktop has no explicit presence flag. Confirm hardware names with owner.
 - Dimming: no confirmed brightness feedback or absolute brightness setter. Start/stop mapping is not enough to derive a reproducible percentage; remote direction/cycle and approximate timing are known; normal BLE start/stop and stable brightness after short pulses were owner-confirmed for all three lights. b4 normal operation and an approximately eight-second traversal were owner-accepted. The owner accepted the b5 estimated brightness slider in normal use; actual delivery timing, precise endpoint/direction behavior, failure and disconnect behavior remain uncertain. Never present estimates as measured brightness.
-- Lift: only directional commands and two movement flags are known. No confirmed stop command, absolute position, limit state or safe behavior on disconnect; investigate via supervised evidence, not blind command probing. Do not model as a position-capable cover until semantics are known.
+- Lift: ordinary direction, lower/upper calibrated travel limits and down-while-descending stop have been owner-observed; see B05. BLE direction/stop commands and movement feedback, absolute position, endpoint state and safe behavior on disconnect remain unverified. Investigate via supervised evidence, not blind command probing.
 - Remote/app coexistence, service registration across repeated reboots, variations across models: check manually. Do not promise broad compatibility based on one hood.
 - No raw command service for routine users. If a standalone diagnostic test is needed, request the owner's approval for specific bytes and explain physical effects first.
 

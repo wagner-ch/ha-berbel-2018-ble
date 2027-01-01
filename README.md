@@ -2,7 +2,7 @@
 
 Control a Berbel range hood using its **2018 Bluetooth Low Energy smartphone protocol (HOOD_PER)**, directly from Home Assistant. No cloud, MQTT, ESP32, external bridge or MAC spoofing required.
 
-> **Device compatibility:** Developed and hardware-tested on the owner's HOOD_PER hood with three lights and a lift, using Home Assistant OS and a passed-through USB Bluetooth adapter. Other Berbel hoods may differ and are not confirmed compatible. This is not the newer Berbel remote-control protocol.
+> **Device compatibility:** Developed and hardware-tested on the original **Berbel Skyline Edge ceiling-lift hood**, identified by the owner as the white model with large front and rear LED effect-light panels ([reference product listing](https://www.architonic.com/en/p/berbel-ceiling-lift-hood-skyline-edge-1231734)). It advertises as HOOD_PER and has three lights and a lift. Tested on HAOS with a passed-through USB Bluetooth adapter. The later Skyline Edge Base and other Berbel models are not confirmed compatible; check the protocol, not just the model name.
 
 ## ✨ Features
 
@@ -14,7 +14,7 @@ Control a Berbel range hood using its **2018 Bluetooth Low Energy smartphone pro
 ### 💡 Lights
 - **Independent on/off:** Cooktop, effect/normal and optional ceiling/ambience lights.
 - **Estimated brightness:** Standard HA sliders with nine modeled levels on supported lights.
-- **Relative dimming:** One-second Dim buttons and a 1–8-second dimming action.
+- **Relative dimming:** A 1–8-second dimming action (default 1 second).
 
 ### ↕️ Lift
 - **Lift up, Lift down, Lift stop** buttons on supported hoods.
@@ -23,22 +23,21 @@ Control a Berbel range hood using its **2018 Bluetooth Low Energy smartphone pro
 ### 🔌 Local connectivity
 - Direct BLE control via a native BlueZ Bluetooth adapter and Home Assistant's Bluetooth stack.
 - Live notification-confirmed status, shared connection, automatic reconnection with backoff, and downloadable diagnostics.
-- No control commands on startup, reconnect or unload; unconfirmed commands are not automatically repeated.
+- No control commands on startup or reconnect; idle unload does not change hood state. Unconfirmed commands are not automatically repeated.
 
 ## 🏠 Home Assistant entities
 
-A fully equipped hood exposes **12 entities** (v0.6.0):
+A fully equipped hood exposes **9 entities** (v1.0.0):
 
 | Entity type | Count | Controls and status |
 | --- | ---: | --- |
 | Fan | 1 | On/off, speed |
 | Lights | 3 | Cooktop, effect, ceiling |
-| Dim buttons | 3 | Relative dimming |
 | Lift buttons | 3 | Up, down, stop |
 | Post-run button | 1 | Start post-run |
 | Binary sensor | 1 | Post-run active |
 
-Optional controls depend on the hood's configuration. Entities use the existing device and stable IDs.
+Optional controls depend on the hood's configuration. The three former fixed-pulse Dim buttons are removed from v1.0.0b2; existing IDs of the other nine entities are unchanged. Use sliders or the `berbel_2018_ble.dim_light` action instead. Update any dashboard or automation referring to a retired button.
 
 ## 📋 Requirements
 
@@ -95,20 +94,20 @@ Bluetooth loss can prevent a dimming or lift stop request. Do not deliberately d
 - In the integration entry's three-dot menu select **Enable debug logging**, reproduce the problem, then disable logging to download the log. Also download diagnostics.
 - For connection phases, experimental diagnostic actions and Connect 2.0 troubleshooting, see the [usage guide](USAGE.md#debugging).
 
-Please report compatibility issues via [GitHub Issues](https://github.com/wagner-ch/ha-berbel-2018-ble/issues) with your hood/remote model, HA version and redacted diagnostics.
+Debug logs and opaque diagnostic payloads can contain device identifiers or other private data; review and redact them before posting. Please report compatibility issues via [GitHub Issues](https://github.com/wagner-ch/ha-berbel-2018-ble/issues) with your hood/remote model, HA version and redacted diagnostics.
 
 ## 📚 Documentation and contributing
 
 - [Usage and troubleshooting](USAGE.md) — operation, calibration, advanced actions and hardware checks.
 - [Protocol specification and evidence](PROTOCOL.md) — GATT handshake, packet mapping and owner-verified behavior.
-- [Roadmap](ROADMAP.md) — completed milestones and v1.0 release readiness.
+- [Roadmap](ROADMAP.md) — completed milestones and [v1.0 release readiness](RELEASE_READINESS.md).
 - [Local development](LOCAL_DEVELOPMENT.md) and [release workflow](RELEASES.md) — tests, packaging and beta/stable channels.
 
 Contributions and compatibility reports are welcome. Use a separate branch, add tests where appropriate and open a pull request. Read [AGENTS.md](AGENTS.md) for development and hardware-safety guidelines.
 
 ## Related projects
 
-- [dirkbloessl/berbel-ha](https://github.com/dirkbloessl/berbel-ha) — native HA integration developed for Skyline Edge Base; see the [HOOD_PER discussion](https://github.com/dirkbloessl/berbel-ha/issues/2).
+- [dirkbloessl/berbel-ha](https://github.com/dirkbloessl/berbel-ha) — native HA integration developed for Skyline Edge Base; see the [protocol comparison and collaboration assessment](MERGER_ASSESSMENT.md) and the [HOOD_PER discussion](https://github.com/dirkbloessl/berbel-ha/issues/2).
 - [tfohlmeister/berbel-remote](https://github.com/tfohlmeister/berbel-remote) — ESP32 BLE remote emulator with MQTT, including a BFB 5/model 751A profile. It uses the physical-remote protocol; check remote compatibility.
 
 Thanks to both projects for their reverse-engineering work.

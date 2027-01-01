@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to Berbel hood",
-        "description": "Enter the hood's BLE address. Use auto for the strongest local Bluetooth adapter, or enter its BlueZ name (e.g. hci0). Bluetooth proxies are not supported. The light will become available when both initial GATT notifications arrive.",
+        "description": "Enter the hood's BLE address. Use auto for the strongest local Bluetooth adapter, or enter its BlueZ name (e.g. hci0). Bluetooth proxies are not supported. Controls become available after both initial GATT notifications arrive.",
         "data": {
           "address": "Hood Bluetooth address",
           "adapter": "Local Bluetooth adapter"
@@ -15,7 +15,7 @@
       "invalid_adapter": "Enter auto or a BlueZ adapter name (e.g. hci0)."
     },
     "abort": {
-      "single_instance_allowed": "This version supports one Berbel hood."
+      "single_instance_allowed": "This integration supports one Berbel hood."
     }
   },
   "services": {
@@ -43,7 +43,7 @@
     },
     "dim_light": {
       "name": "Dim light (relative)",
-      "description": "Pulse an already-on light for 1\u20138 seconds in the direction selected by the hood. No absolute brightness feedback; supervised beta use only.",
+      "description": "Pulse an already-on light for 1\u20138 seconds in the direction selected by the hood. No absolute brightness feedback. Use only while supervising the hood.",
       "fields": {
         "light": {
           "name": "Light",
@@ -72,15 +72,6 @@
   },
   "entity": {
     "button": {
-      "dim_cooktop": {
-        "name": "Dim cooktop light"
-      },
-      "dim_effect": {
-        "name": "Dim effect light"
-      },
-      "dim_ceiling": {
-        "name": "Dim ceiling light"
-      },
       "lift_up": {
         "name": "Lift up"
       },

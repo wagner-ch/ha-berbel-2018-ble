@@ -1,6 +1,6 @@
 # Incremental development roadmap
 
-Current baseline: **v0.6.0 release-ready after owner acceptance of v0.6.0b1 post-run controls; v0.5.0 is the latest published stable until owner release. The next milestone is v1.0.0 release readiness (B07), not new functionality.** Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
+Current baseline: **v0.6.0 published stable after owner acceptance of post-run controls. B07 is the v1.0.0 release-readiness milestone; v1.0.0b2 was accepted by the owner; v1.0.0 is ready for merge and stable publication, not yet published.** Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
 
 | Task | Target | Status | Outcome |
 |---|---|---|---|
@@ -10,8 +10,8 @@ Current baseline: **v0.6.0 release-ready after owner acceptance of v0.6.0b1 post
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
 | B04 | v0.4.0 | Done; owner accepted v0.4.0b5; v0.4.0 published | Three dimmable lights |
 | B05 | v0.5.0 | Done; owner accepted v0.5.0b3; v0.5.0 merged and published | Lift |
-| B06 | v0.6.0 | Done; owner accepted v0.6.0b1; ready for merge and stable release | Manual post-run button and activity sensor |
-| B07 | v1.0.0 | Next — not started | Release readiness, compatibility documentation and packaging review |
+| B06 | v0.6.0 | Done; owner accepted v0.6.0b1; v0.6.0 merged and published | Manual post-run button and activity sensor |
+| B07 | v1.0.0 | Done; b2 accepted, stable publication pending | Release readiness, compatibility documentation and packaging review |
 
 Version numbers are targets, not automatic tag instructions. B04/B05 may expose more limited controls or be delayed if the protocol cannot support the desired semantics. Do not mark done solely because code compiles.
 
@@ -203,17 +203,17 @@ Branch `feature/b06-post-run`, based on published v0.5.0. The owner prioritized 
 
 Add Start post-run button (only on a ready session with ordinary level 1–4 and inactive post-run) and Post-run active binary sensor (current confirmed TX bit, independent of fan level and activation source). Read latest state under the shared lock, send once and confirm via fresh TX, no retry. Already-active requests are no-ops; no writes when fan is off or unknown. Preserve normal fan, light, dimming and lift controls. No configuration writes, timer emulation or guessed cancel command.
 
-**Owner acceptance:** The owner tested v0.6.0b1 and reported that post-run works. The physical remote's timer indicator lights when post-run is started from HA, and physical-remote activation toggles the HA status. The owner requested stable v0.6.0. No new TX traces, per-speed timing data or Connect 2.0 off-transition result were supplied. Normal-operation acceptance is recorded for the tested hood. All 122 offline tests passed for b1. Stable promotion changes only documentation and manifest version; no feature or runtime code changes. Retain the supervised regression checklist in USAGE.md.
+**Owner acceptance:** The owner tested v0.6.0b1 and reported that post-run works. The physical remote's timer indicator lights when post-run is started from HA, and physical-remote activation toggles the HA status. The owner requested stable v0.6.0, then merged PR #8 and published it. No new TX traces, per-speed timing data or Connect 2.0 off-transition result were supplied. Normal-operation acceptance is recorded for the tested hood. All 122 offline tests passed for b1. Stable promotion changes only documentation and manifest version; no feature or runtime code changes. Retain the supervised regression checklist in USAGE.md.
 
-## B07 — v1.0.0 release readiness (next; not started)
+## B07 — v1.0.0 release readiness (complete; publication pending)
 
-The owner requested that v0.6.0 be the feature baseline and the next milestone be v1.0.0. Do not begin B07 until explicitly instructed, and do not implement new functionality as part of this release promotion.
+Branch `release/1.0.0-readiness`, based on published v0.6.0. Owner authorized B07 after merging and releasing v0.6.0. Preserve the accepted control paths, existing domain, config and retained entity identities. Candidate v1.0.0b1 contained metadata/documentation, HACS version-selection policy, additional regression tests and expanded Python CI, with no runtime changes. On 2027-01-02 the owner confirmed the b1 HACS upgrade/rollback, idle restart/reload, remote and control regression (including post-run expiry), and diagnostics. Normal idle connection interruption/recovery was not tested. See [release readiness](RELEASE_READINESS.md). Owner requested removal of only the three fixed one-second dim buttons before stable 1.0.0; v1.0.0b2 implements scoped registry cleanup, retaining the nine other entities and the exact existing dimming action and slider control path.
 
-- Review integration metadata, documentation, translations, stable IDs, licensing/provenance and privacy of public diagnostics. Preserve the existing domain and configuration.
-- Review restart/reconnect/unload, remote/app coexistence, and HA API compatibility against the intended Core release(s). Document confirmed hardware and unsupported models/proxies without claiming untested compatibility.
-- Verify HACS install/update, rollback, CI checks and manual ZIP packaging. Consider optional HACS default-store submission separately when the requirements are verified and the owner approves.
-- Review failure handling, tests and remaining documented limitations. Any necessary runtime correction must be separately reviewed and approved, then tested; do not bundle speculative new features into v1.0.
-- Prepare the v1.0.0 release candidate for owner review and hardware acceptance; owner approves merge and publication.
+- Release/compatibility, lifecycle, licensing, diagnostics and HACS review recorded in [RELEASE_READINESS.md](RELEASE_READINESS.md). Review limitations and owner acceptance checklist there. No untested HA minimum or broad hardware compatibility claim.
+- Automated tests cover complete fake lifecycle/reconnect/reload, stable entity identities and target MAC redaction in addition to prior command safety regressions. Real HAOS update/restart, control, remote and rollback acceptance are recorded for b1. The owner confirmed the nine entities and dimming controls in b2 on 2027-01-02 and requested promotion to v1.0.0. The b1 idle interruption/recovery check and specific b2 reload results remain unverified on hardware.
+- Default HACS store submission remains separate, requiring official validation and owner approval.
+- The owner also requested feasibility review of the newer-hood integration; see [MERGER_ASSESSMENT.md](MERGER_ASSESSMENT.md). A common backend architecture is possible; separate protocol implementations and deliberate migration are required. No merger in v1.0.
+- Promote the accepted candidate to 1.0.0 with version and release documentation only; owner merges and publishes. Any necessary runtime correction must be separately reviewed and approved, then tested in a new beta before stable publication.
 
 ### Deferred ideas (after v1.0; not scheduled)
 

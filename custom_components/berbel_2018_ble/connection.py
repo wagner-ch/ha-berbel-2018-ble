@@ -547,9 +547,6 @@ class BerbelConnection:
             and self.supports_dimming(channel)
         )
 
-    def dim_button_available(self, channel: LightChannel) -> bool:
-        return self.available and not self._pulse_blocked and self._can_dim(channel)
-
     async def _wait_for_pulse(self) -> None:
         """Abort is signalled by invalidation; let the same-session stop finish."""
         task = self._pulse_task

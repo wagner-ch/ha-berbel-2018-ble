@@ -219,6 +219,10 @@ State updates are explicitly estimates, independent from authoritative TX on/off
 
 The owner installed v0.4.0b5 in Home Assistant, found the slider in the existing light entity's More info view, and reported that it works perfectly. The owner requested promotion to stable v0.4.0. This records overall normal-operation hardware acceptance on the owner's hood; individual slider sequences, exact brightness measurements, reversal/latency at endpoints and disconnected stop were not independently logged or proven. The 99 offline automated tests passed for the accepted b5 code. The stable release must retain the same runtime implementation and limitations: estimated brightness/direction, no observable dimming feedback from the physical remote while the light is on, explicit off/on resynchronization, bounded pulses and uncertain-stop recovery. No new protocol claims or lift commands follow from this acceptance.
 
+### B07 presentation change (v1.0.0b2)
+
+The owner asked to retire the three fixed 1-second Dim button entities in favor of the existing brightness sliders and duration-based action. No change to the RX start/stop pairs, duration bounds, direction model, command serialization, confirmation or hardware limitations. The historical b4 button acceptance above remains part of the evidence record; it is not a claim that those buttons are still exposed in v1.0.
+
 ## B05 — Lift evidence and supervised beta
 
 The Android 2018 delegate maps `HaubeAuf` to RX `0a` and `Haube-Ab` to RX `0b`. CF bit 3 indicates lift capability. The TX field at offsets 7–8 represents a direction selection (latch), not confirmed motor movement. Values 0/1/2 mean none/up/down; 3 is reserved/unknown. The original source-derived boolean names `lift_up` and `lift_down` indicate these selected directions only.

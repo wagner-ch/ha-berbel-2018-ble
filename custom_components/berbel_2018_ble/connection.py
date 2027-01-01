@@ -12,7 +12,8 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
     ADAPTER_AUTO, CF_UUID, COMMAND_TIMEOUT, CONFIRM_TIMEOUT, CONNECT_TIMEOUT,
-    DIM_STOP_TIMEOUT, DIM_TEST_CAPABILITIES, DIM_TEST_PULSES, DIM_TEST_SECONDS,
+    DIM_CAPABILITIES, DIM_DEFAULT_SECONDS, DIM_PULSES, DIM_SECONDS,
+    DIM_START_TIMEOUT, DIM_STOP_TIMEOUT, DIM_TEST_SECONDS,
     FAN_COMMANDS, FAN_SPEED_COUNT, INITIAL_TIMEOUT, LIGHT_CAPABILITIES, LIGHT_TOGGLES,
     LightChannel, RX_UUID, SERVICE_UUID, TX_UUID,
 )
@@ -338,6 +339,10 @@ class BerbelConnection:
         """At most one toggle, confirmed by the corresponding current TX bit."""
         if not isinstance(channel, LightChannel) or type(target) is not bool:
             raise HomeAssistantError("Invalid Berbel light request")
+        # A same-light OFF request interrupts a long relative pulse, so the
+        # paired stop is attempted before the normal notification-confirmed off.
+        if not target and self._pulse_channel is channel and self._pulse_abort is not None:
+            self._pulse_abort.set()
 
         def prepare(state: HoodState):
             # Capability and target state must be checked under the common lock,
@@ -381,12 +386,21 @@ class BerbelConnection:
 
         await self._command("fan level", prepare)
 
+    def supports_dimming(self, channel: LightChannel) -> bool:
+        """Capability, not brightness or current on/off state."""
+        return bool(
+            self.supports_light(channel) and self.config is not None
+            and self.config.get(DIM_CAPABILITIES[channel]) is True
+        )
+
     def _can_dim(self, channel: LightChannel) -> bool:
         return bool(
             self.state is not None and getattr(self.state, channel.value)
-            and self.supports_light(channel) and self.config is not None
-            and self.config.get(DIM_TEST_CAPABILITIES[channel]) is True
+            and self.supports_dimming(channel)
         )
+
+    def dim_button_available(self, channel: LightChannel) -> bool:
+        return self.available and not self._pulse_blocked and self._can_dim(channel)
 
     async def _wait_for_pulse(self) -> None:
         """Abort is signalled by invalidation; let the same-session stop finish."""
@@ -402,11 +416,21 @@ class BerbelConnection:
                 raise
 
     async def test_dimming_pulse(self, entry, channel: LightChannel, seconds: float) -> None:
-        """Run one supervised experimental pulse; never queue or repeat a start."""
-        if not isinstance(channel, LightChannel):
-            raise HomeAssistantError("Invalid Berbel dimming test light")
+        """Retain the original supervised test action and its short durations."""
         if type(seconds) not in (int, float) or seconds not in DIM_TEST_SECONDS:
             raise HomeAssistantError("Berbel test duration must be 0.5, 1 or 2 seconds")
+        await self._dimming_pulse(entry, channel, seconds)
+
+    async def dim_light(self, entry, channel: LightChannel, seconds: float = DIM_DEFAULT_SECONDS) -> None:
+        """Owner-requested relative beta control, not an absolute level or direction."""
+        if type(seconds) not in (int, float) or seconds not in DIM_SECONDS:
+            raise HomeAssistantError("Berbel dimming duration must be a whole number from 1 to 8 seconds")
+        await self._dimming_pulse(entry, channel, seconds)
+
+    async def _dimming_pulse(self, entry, channel: LightChannel, seconds: float) -> None:
+        """One bounded start/stop pair on the current session, never queued or retried."""
+        if not isinstance(channel, LightChannel):
+            raise HomeAssistantError("Invalid Berbel dimming light")
         client, session_end = self.client, self._session_end
         if client is None or not self.available:
             raise HomeAssistantError("Berbel is not initialized or connected")
@@ -428,7 +452,7 @@ class BerbelConnection:
         self._pulse_channel = channel
         task = entry.async_create_background_task(
             self.hass, self._execute_dimming_pulse(client, session_end, channel, float(seconds), abort),
-            name="berbel supervised dimming test",
+            name="berbel relative dimming pulse",
         )
         self._pulse_task = task
         try:
@@ -462,7 +486,7 @@ class BerbelConnection:
             if not self._can_dim(channel):
                 raise HomeAssistantError("Turn on the supported light before testing dimming")
 
-            start, stop = DIM_TEST_PULSES[channel]
+            start, stop = DIM_PULSES[channel]
             result = {
                 "light": channel.value, "requested_seconds": seconds,
                 "started_at": datetime.now(timezone.utc).isoformat(),
@@ -472,13 +496,17 @@ class BerbelConnection:
             }
             self._last_pulse = result
             loop = asyncio.get_running_loop()
-            deadline = loop.time() + seconds
+            begun = loop.time()
+            deadline = begun + seconds
+            start_deadline = min(deadline, begun + DIM_START_TIMEOUT)
             cancelled = False
             try:
                 _LOGGER.info("Berbel supervised %s dimming start: %s (%.1fs)", channel.value, start.hex(), seconds)
                 # The start write consumes part of the pulse budget. A slow or
-                # uncertain write does NOT extend the intended hold time.
-                async with asyncio.timeout_at(deadline):
+                # uncertain write does NOT extend the intended hold time;
+                # a long requested pulse also does not permit a long stalled
+                # start-write attempt.
+                async with asyncio.timeout_at(start_deadline):
                     await client.write_gatt_char(RX_UUID, start, response=False)
                 result["start_write"] = "submitted"
                 if not is_current() or not self.available:
@@ -608,6 +636,7 @@ class BerbelConnection:
             "cf_count": self.cf_count,
             "state": asdict(self.state) if self.state is not None else None,
             "capabilities": self.config,
+            "last_dimming_pulse": self._last_pulse.copy() if self._last_pulse else None,
             "last_dimming_test": self._last_pulse.copy() if self._last_pulse else None,
             "dimming_test_blocked": self._pulse_blocked,
             "dimming_capture": (

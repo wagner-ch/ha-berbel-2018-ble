@@ -40,6 +40,33 @@
           "description": "Confirm you are watching the hood and have the physical remote available."
         }
       }
+    },
+    "dim_light": {
+      "name": "Dim light (relative)",
+      "description": "Pulse an already-on light for 1\u20138 seconds in the direction selected by the hood. No absolute brightness feedback; supervised beta use only.",
+      "fields": {
+        "light": {
+          "name": "Light",
+          "description": "Choose the supported light that is already on."
+        },
+        "seconds": {
+          "name": "Duration",
+          "description": "Whole seconds from 1 to 8; defaults to 1 second."
+        }
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "dim_cooktop": {
+        "name": "Dim cooktop light"
+      },
+      "dim_effect": {
+        "name": "Dim effect light"
+      },
+      "dim_ceiling": {
+        "name": "Dim ceiling light"
+      }
     }
   }
 }

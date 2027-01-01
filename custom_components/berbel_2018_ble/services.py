@@ -1,4 +1,4 @@
-"""Manually requested, admin-only diagnostic and supervised test actions."""
+"""Integration actions for relative dimming and diagnostics."""
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntryState
@@ -6,7 +6,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.service import async_register_admin_service
 
-from .const import DIM_TEST_SECONDS, DOMAIN, LightChannel
+from .const import DIM_DEFAULT_SECONDS, DIM_SECONDS, DIM_TEST_SECONDS, DOMAIN, LightChannel
 
 
 @callback
@@ -36,6 +36,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
             entry, LightChannel(call.data["light"]), seconds
         )
 
+    async def dim_light(call: ServiceCall) -> None:
+        entry = loaded_entry()
+        await entry.runtime_data.dim_light(
+            entry, LightChannel(call.data["light"]), call.data["seconds"]
+        )
+
+    async_register_admin_service(
+        hass, DOMAIN, "dim_light", dim_light,
+        schema=vol.Schema({
+            vol.Required("light"): vol.In([channel.value for channel in LightChannel]),
+            vol.Optional("seconds", default=DIM_DEFAULT_SECONDS): vol.In(DIM_SECONDS),
+        }),
+    )
     async_register_admin_service(
         hass, DOMAIN, "capture_dimming_diagnostics", capture_dimming_diagnostics,
         schema=vol.Schema({}),

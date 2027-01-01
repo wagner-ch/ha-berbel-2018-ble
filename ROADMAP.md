@@ -8,7 +8,7 @@ Current baseline: **v0.3.0, owner reports fully functional and stable** (v0.2.1 
 | B02 | v0.2.0 | Done; owner reports all tests succeeded | Fan on/off and ordinary speed control |
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
-| B04 | v0.4.0 | B04-A2 feedback captured; B04-A3 supervised pulse beta pending hardware | Three dimmable lights |
+| B04 | v0.4.0 | B04-A2 feedback captured; B04-A3 short pulses accepted; B04-B relative beta review | Three dimmable lights |
 | B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
 | B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
@@ -114,7 +114,7 @@ The owner reported v0.3.0 fully functional and stable after the earlier update i
 
 ## B04 — Dimming (evidence first)
 
-Target v0.4.0. Continue the same B04 branch `feature/b04-dimming-feedback` (draft PR #6). v0.4.0b2 read-only captures completed; v0.4.0b3 is the owner-approved supervised start/stop test, not normal dimming control or a stable release.
+Target v0.4.0. Continue the same B04 branch `feature/b04-dimming-feedback` (draft PR #6). v0.4.0b2 read-only captures completed; v0.4.0b3 short start/stop tests were accepted on the owner's hood. v0.4.0b4 adds owner-approved relative buttons/action, beta only; no stable release.
 
 ### B04-A — Supervised evidence collection
 
@@ -150,15 +150,23 @@ Record per-light observations (including lack of change):
 - Use only the three source pairs in PROTOCOL.md, one start and one paired-stop attempt, with a host deadline measured from start submission and a bounded stop write. Reject simultaneous tests/diagnostic capture or busy lock; use the existing shared lock for the entire pulse. Stop early on interruption, capability/light-off change or orderly unload if the original client is still linked; never retry or send stop to another session. No startup or reconnect activation.
 - If start/stop delivery is uncertain, invalidate the original session, block any new experimental pulse until explicit reload after owner verifies the physical lamp, and report a clear error. No claim that a write submission confirms actual stop. Do not deliberately disconnect mid-ramp to test failure; observe only normal short pulses under supervision.
 - Follow the README hardware checklist per light. Start at 0.5s, check visible dimming, direction, stable brightness after stop, other lights/fan unchanged. Try 1s or 2s only if the previous test has physically stopped. Record logs and `last_dimming_test` in downloaded diagnostics. Stop testing if a lamp keeps ramping; use its ordinary remote or switch it off. A successful software test does not establish hardware acceptance.
-- After owner observations, decide whether bounded relative controls are feasible. No stable release or B04-B until explicit stop/failure assessment and acceptance.
+- Owner confirmed cooktop 0.5s almost imperceptible, 1s noticeable, next pulse reverses, brightness stable after stop; confirmed effect and ceiling worked and stopped reliably. Diagnostics confirm cooktop and ceiling start/stop submissions; effect acceptance is owner-observed. Normal short pulses are hardware-accepted on this hood. Lost-link stop remains unverifiable; the owner explicitly approved relative beta controls with that limitation.
 
-### B04-B — Implementation only after evidence
+### B04-B — Owner-approved relative beta (v0.4.0b4)
+
+- Provide one native Dim button per supported light (fixed 1-second pulse, stable address/channel IDs, shared existing device identity). Create from CF capabilities after initialization; button unavailable if light is off or pulse testing is blocked by uncertain delivery. Ceiling presence is not a universal dimmer flag, but this owner's ceiling dimmer has been tested. Existing lights stay ONOFF and fan/ID/config behavior is unchanged.
+- Add explicit `berbel_2018_ble.dim_light` action with light and optional whole-second duration 1–8 inclusive (default 1), retaining the older short test action. Reuse the same bounded pulse implementation and lock. No queueing or retries, actual direction decided by hood. Start-write stall capped at 2s despite a longer duration; host deadline includes write time; stop attempt bounded. A same-light HA off request signals early stop, then follows the normal confirmed toggle path if the session remains ready.
+- Owner requested 1–8s, but only short pulses have hardware acceptance so far. Test each Dim button, off/on availability, 1–8s action progressively and early same-light off while in view of the hood. Observe physical stable brightness after each pulse. No automation/unattended use or intentional disconnection. Read `last_dimming_pulse` in diagnostics; writes submitted is not physical stop feedback. Recover through the physical remote if uncertain, then reload before further dimming.
+- Preserve the original b2 evidence and b3 test action. No stable publication without explicit acceptance and assessment of the lost-link limitation. No brightness slider, invented direction/brightness, or lift changes.
+
+### B04 stable acceptance criteria (not yet met)
+
 
 - If absolute measured/settable levels are proven, implement HA brightness with actual state feedback and tests for endpoints/direction. Preserve existing entity IDs.
 - If only a relative start/stop operation is available and safe, consider explicit bounded dimming actions rather than an absolute slider. Provide serialized start/stop, a finite deadline, stop on cancellation/failure where possible, and document limitations. Use the same command lock and captured session; never issue commands on reconnect or use TX on/off as fictitious brightness confirmation. No restart-resume or queued start commands.
-- If reliable stop cannot be proven, defer the controls. Do not add any dimming command to a release merely because the source maps the bytes.
+- If safe operation including the remaining failure limitations cannot be established, retain controls as supervised beta only or defer the feature. Do not promote solely because source maps the bytes or software tests pass.
 
-**Acceptance:** reliable stop is verified; commands cannot leave a lamp ramping unintentionally; fail-safe behavior and realistic feedback documented and tested. Add offline tests for capability gating, correct channel, serialization, timeout/cancellation/disconnect, no startup/resend, and unaffected light/fan state; use only verified semantics. Owner tests each light under supervision. No fabricated brightness.
+**Acceptance:** owner verifies stop under normal operation across supported durations; evaluate the remaining failure limitation before stable publication. Actual stop cannot currently be guaranteed if the BLE link is lost; fail-safe behavior and realistic feedback documented and tested. Add offline tests for capability gating, correct channel, serialization, timeout/cancellation/disconnect, no startup/resend, and unaffected light/fan state; use only verified semantics. Owner tests each light under supervision. No fabricated brightness.
 
 ## B05 — Lift (evidence and human supervision first)
 

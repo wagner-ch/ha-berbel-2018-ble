@@ -107,7 +107,7 @@ Observed CF `bf 01 00` decodes to capabilities: effect light, recirculation, cei
 
 ## RX command catalogue (2018)
 
-All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was physically confirmed during v0.1.0; the owner accepted v0.2.0 fan control (00–04) and reported v0.3.0 fully functional (including the independent cooktop and ceiling light entities). All other mapped bytes remain candidates until tested with the initialized session. Many config commands are intentionally out of scope.
+All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was physically confirmed during v0.1.0; the owner accepted v0.2.0 fan control (00–04) and reported v0.3.0 fully functional (including the independent cooktop and ceiling light entities). The owner also accepted all three dimming start/stop pairs in the v0.4.0b3 supervised test; other mapped bytes remain candidates until tested with the initialized session. Many config commands are intentionally out of scope.
 
 ### Normal operation
 
@@ -128,12 +128,12 @@ All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was phys
 | 0c | 12 | `-R-G-B--` (RGB/fading) | Source |
 | 0d | 13 | `Deckenbeleuchtung` (ceiling/ambience toggle) | Owner acceptance of v0.3.0 |
 | 0e | 14 | `-Umluft-` OR `-Abluft-` (same action, likely mode toggle) | Source |
-| 0f | 15 | `DimStart` (cooktop dim start) | Source |
-| 10 | 16 | `DimStop-` (cooktop dim stop) | Source |
-| 11 | 17 | `DimEffektStart` (effect dim start) | Source |
-| 12 | 18 | `DimEffektStop-` (effect dim stop) | Source |
-| 25 | 37 | `DimDeckenbeleuchtungStart` (ceiling dim start) | Source |
-| 26 | 38 | `DimDeckenbeleuchtungStop-` (ceiling dim stop) | Source |
+| 0f | 15 | `DimStart` (cooktop dim start) | Owner accepted paired 0f/10 test on this hood |
+| 10 | 16 | `DimStop-` (cooktop dim stop) | Owner confirmed stable brightness after paired pulse |
+| 11 | 17 | `DimEffektStart` (effect dim start) | Owner accepted paired 11/12 test on this hood |
+| 12 | 18 | `DimEffektStop-` (effect dim stop) | Owner confirmed stable brightness after paired pulse |
+| 25 | 37 | `DimDeckenbeleuchtungStart` (ceiling dim start) | Owner accepted paired 25/26 test on this hood |
+| 26 | 38 | `DimDeckenbeleuchtungStop-` (ceiling dim stop) | Owner confirmed stable brightness after paired pulse |
 
 ### Configuration and maintenance — do not send during normal operation
 
@@ -154,7 +154,7 @@ All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was phys
 
 No mapping for 1d or 24 in the provided delegate. Unrecognised app strings fall through to 00 — do not copy this behavior into a new integration. Never convert an unknown command into fan off.
 
-## B04 — Dimming evidence (not yet a control API)
+## B04 — Dimming evidence and relative beta control
 
 The Android 2018 delegate maps the following actions. The callback parses only the first three TX/CF bytes and does not decode a brightness field. Existing notebook TX notifications sometimes contain a fourth byte; its meaning is not known. Each extra characteristic was reported readable/notifiable (and writable), but its purpose and payload format are unknown. Neither the app's command names nor the GATT properties establish how a ramp behaves on the hood.
 
@@ -200,12 +200,19 @@ The owner separately approved verifying the six source-derived start/stop bytes 
 
 An ATT write submission or repeated TX frame **does not** prove the lamp dimmed or stopped. The result remains unconfirmed and the owner must observe direction, brightness change and physical stop for each light. Use the remote to recover if unexpected dimming continues. No percentages, brightness slider, optimistic state, or unattended dimming controls. See ROADMAP.md B04-A3 and README.md for the supervised procedure.
 
+### Owner's v0.4.0b3 acceptance and v0.4.0b4 relative candidate
+
+On the tested hood, the owner reported that cooktop dimming operated via the BLE action: a 0.5-second pulse was nearly imperceptible, 1 second was noticeable, another pulse reversed direction, and brightness remained stable after the action ended. The owner further confirmed the effect and ceiling tests worked and brightness remained stable after stop. Downloaded diagnostics for cooktop and ceiling 1-second pulses record both correct start/stop submissions, respectively `0f/10` and `25/26`, with no connection error; effect acceptance is the owner's physical report, not a separate raw trace. All three pairs are thus owner-confirmed for normal operation on this hood, not universally validated and not evidence of firmware behavior when the connection drops.
+
+The owner approved a v0.4.0b4 beta with one **Dim** button per supported light (fixed 1 second) and an explicit relative action accepting whole-second durations 1–8 (default 1). The old short supervised test action remains available. No direction or level setting is implied. Longer pulses have not yet been individually hardware-tested; the host deadline includes start-write time, caps stalled start writes at 2 seconds and allows one bounded stop attempt. Turning the same light off interrupts its pulse and then uses the existing confirmed toggle path; other ordinary requests serialize. A pulse cannot be queued across sessions, repeated automatically or reported as physical stop confirmed by software. Disconnect during dimming still cannot guarantee stop; remain near the hood with the remote and do not automate the beta. No deliberate disconnect testing.
+
+
 
 ## Open questions / verification work
 
 - Fan levels and off: owner accepted 00–04 in v0.2.0. After-run configurations beyond the tested hood and command 05 remain unverified. Do not assume 05 is a normal selectable speed or that a successful write alone stops the fan.
 - Full light actions: v0.3.0 exposes 09 and 0d using the independently decoded TX bits and shared confirmation lock. Owner reported v0.3.0 fully functional and stable; retain the individual hardware checklist for regression tests. No separate TX captures were supplied. CF bit 2 gates ceiling presence, CF bit 0 gates effect support; cooktop has no explicit presence flag. Confirm hardware names with owner.
-- Dimming: no confirmed brightness feedback or absolute brightness setter. Start/stop mapping is not enough to derive a reproducible percentage; remote direction/cycle and approximate timing are now known, but smartphone BLE start/stop, actual stop reliability, delay, failure and disconnect behavior remain to be verified. Never expose a fabricated brightness slider.
+- Dimming: no confirmed brightness feedback or absolute brightness setter. Start/stop mapping is not enough to derive a reproducible percentage; remote direction/cycle and approximate timing are known; normal BLE start/stop and stable brightness after short pulses were owner-confirmed for all three lights. Longer pulse durations, actual delivery timing, failure and disconnect behavior remain to be verified. Never expose a fabricated brightness slider.
 - Lift: only directional commands and two movement flags are known. No confirmed stop command, absolute position, limit state or safe behavior on disconnect; investigate via supervised evidence, not blind command probing. Do not model as a position-capable cover until semantics are known.
 - Remote/app coexistence, service registration across repeated reboots, variations across models: check manually. Do not promise broad compatibility based on one hood.
 - No raw command service for routine users. If a standalone diagnostic test is needed, request the owner's approval for specific bytes and explain physical effects first.

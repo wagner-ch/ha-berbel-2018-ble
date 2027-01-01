@@ -25,3 +25,25 @@ test_dimming_pulse:
       required: true
       selector:
         boolean:
+
+
+dim_light:
+  fields:
+    light:
+      required: true
+      selector:
+        select:
+          options:
+            - cooktop
+            - effect
+            - ceiling
+    seconds:
+      required: false
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 8
+          step: 1
+          unit_of_measurement: s
+          mode: box

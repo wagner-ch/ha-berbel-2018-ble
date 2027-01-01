@@ -11,6 +11,9 @@ RX_UUID = "00a12d11-2172-4aae-869e-777e169ea742"
 TX_UUID = "69d54653-9e77-440a-8bf7-008f31665cd7"
 CF_UUID = "5028feb8-ff3a-4c41-97f2-44d76d01edd9"
 
+# Source-derived manual post-run activation; confirm with TX bit 5.
+POST_RUN_START = b"\x06"
+
 EFFECT_TOGGLE = b"\x08"
 # Source-derived; independent hardware acceptance needed for B03.
 COOKTOP_TOGGLE = b"\x09"

@@ -11,7 +11,7 @@ from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-PLATFORMS = [Platform.LIGHT, Platform.FAN, Platform.BUTTON]
+PLATFORMS = [Platform.LIGHT, Platform.FAN, Platform.BUTTON, Platform.BINARY_SENSOR]
 type BerbelConfigEntry = ConfigEntry[BerbelConnection]
 
 

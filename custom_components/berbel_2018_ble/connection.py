@@ -19,7 +19,7 @@ from .const import (
     DIM_CAPABILITIES, DIM_DEFAULT_SECONDS, DIM_PULSES, DIM_SECONDS,
     DIM_START_TIMEOUT, DIM_STOP_TIMEOUT, DIM_TEST_SECONDS,
     FAN_COMMANDS, FAN_SPEED_COUNT, INITIAL_TIMEOUT, LIGHT_CAPABILITIES, LIGHT_TOGGLES,
-    LIFT_TOGGLES, LiftCommand, LiftSelection, LightChannel, RX_UUID, SERVICE_UUID, TX_UUID,
+    LIFT_TOGGLES, LiftCommand, LiftSelection, LightChannel, POST_RUN_START, RX_UUID, SERVICE_UUID, TX_UUID,
 )
 from .dimming_probe import DimmingProbe
 from .gatt import LocalGatt
@@ -505,6 +505,26 @@ class BerbelConnection:
             return self._fan_request(state, self._last_fan_level)
 
         await self._command("fan level", prepare)
+
+    @property
+    def post_run_button_available(self) -> bool:
+        state = self.state
+        return bool(
+            self.available and state is not None
+            and state.fan_level in range(1, FAN_SPEED_COUNT + 1)
+            and not state.trailing
+        )
+
+    async def start_post_run(self) -> None:
+        """Activate the hood's own timer once; never start the fan or reset the timer."""
+        def prepare(state: HoodState):
+            if state.trailing:
+                return None
+            if state.fan_level not in range(1, FAN_SPEED_COUNT + 1):
+                raise HomeAssistantError("Berbel post-run requires a running fan at level 1–4")
+            return POST_RUN_START, lambda updated: updated.trailing
+
+        await self._command("post-run start", prepare)
 
     def supports_dimming(self, channel: LightChannel) -> bool:
         """Capability, not brightness or current on/off state."""

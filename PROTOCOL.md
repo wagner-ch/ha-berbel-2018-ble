@@ -97,7 +97,7 @@ Same first-three-byte little-endian framing. Do not treat these values as live s
 | 3 | Lift |
 | 4 | Cooktop dimmer |
 | 5 | Effect dimmer |
-| 6 | Automatic after-run |
+| 6 | Automatic after-run configuration (not a manual post-run presence flag) |
 | 7 | Automatic mode |
 | 8–10 | Fan characteristic curve: encoded 0–4 maps to curve 1–5; otherwise unknown |
 | 11 | RGB/fading |
@@ -113,13 +113,13 @@ All values are hexadecimal one-byte payloads, **not** ASCII strings. 08 was phys
 
 | Hex | Decimal | App command / inferred function | Evidence |
 |---|---:|---|---|
-| 00 | 0 | Fan off (default byte for unmatched app input) | Verified by owner acceptance on tested hood; exact `cmd_off` resource missing |
+| 00 | 0 | Fan off (app resource `Luft-Aus`; default byte for unmatched app input) | Verified by owner acceptance on tested hood |
 | 01 | 1 | `-Luft-1-` (fan level 1) | Verified by owner acceptance on tested hood |
 | 02 | 2 | `-Luft-2-` (fan level 2) | Verified by owner acceptance on tested hood |
 | 03 | 3 | `-Luft-3-` (fan level 3) | Verified by owner acceptance on tested hood |
 | 04 | 4 | `-Luft-4-` (fan level 4) | Verified by owner acceptance on tested hood |
 | 05 | 5 | `-Luft-4F` (alternate level 4 / level 5, possibly intensive) | Source; availability/meaning unverified |
-| 06 | 6 | `Nachlauf` (after-run) | Source |
+| 06 | 6 | `Nachlauf` (manual post-run activation) | Owner verified in v0.6.0b1 |
 | 07 | 7 | `AutResSt` (automatic/learning action) | Source, exact semantics unverified |
 | 08 | 8 | `-Effekt-` (effect/normal light toggle) | **Verified** |
 | 09 | 9 | `Kochfeld` (cooktop light toggle) | Owner acceptance of v0.3.0 |
@@ -198,7 +198,7 @@ The owner also timed the physical remote from maximum to minimum for all three l
 
 The owner separately approved verifying the six source-derived start/stop bytes with short 0.5, 1 or 2 second host-timed pulses. At the time of this test proposal, this was **not yet** hardware acceptance of BLE dimming or a normal automation API. The admin-only test requires that the chosen light is on and its known CF capability is present (ceiling presence only, plus the owner's physical observation). No writes to the extra characteristics. The existing lock and initialized same-session client are required; do not queue tests or retry. Start is attempted once; paired stop is attempted once at the deadline, on interruption, or on uncertain start delivery while the original client remains physically connected. The deadline includes start-write time; stop submission has its own bounded timeout. No stop is sent on a new session. Failed or unavailable stop cannot be assumed safe; an uncertain result blocks further test pulses until the owner checks the lamp and reloads the integration. No deliberate disconnect-mid-ramp tests.
 
-An ATT write submission or repeated TX frame **does not** prove the lamp dimmed or stopped. The result remains unconfirmed and the owner must observe direction, brightness change and physical stop for each light. Use the remote to recover if unexpected dimming continues. The b3 test action itself did not expose percentages or a brightness slider. See ROADMAP.md B04-A3 and README.md for the supervised procedure.
+An ATT write submission or repeated TX frame **does not** prove the lamp dimmed or stopped. The result remains unconfirmed and the owner must observe direction, brightness change and physical stop for each light. Use the remote to recover if unexpected dimming continues. The b3 test action itself did not expose percentages or a brightness slider. See ROADMAP.md B04-A3 and USAGE.md for the supervised procedure.
 
 ### Owner's v0.4.0b3 acceptance and v0.4.0b4 relative candidate
 
@@ -247,6 +247,25 @@ The owner tested v0.5.0b2 using the supervised HA action and reported successful
 ### B05-C — v0.5.0b3 native buttons
 
 Add three HA buttons (Lift up, Lift down, Lift stop) after initialized CF advertises the lift. The buttons use the same validated selection/confirmation path as the b2 test action, with no autonomous movement or change in wire commands. Up/down remain available for a known selection, including the already-selected direction (no write); stop is available only when up or down is selected. Clearing an endpoint's retained selection is not evidence that the motor was moving. All buttons become unavailable on loss of readiness/capability, reserved selection or uncertain delivery until recovery. The existing diagnostics retain the selected direction and explicitly unknown physical motion. Do not expose a position, moving/stopped binary sensor or cover state. Busy actions are rejected and a lost link can prevent stop; keep the physical remote available. The owner installed and tested v0.5.0b3 and reported that the lift buttons work perfectly, requesting stable v0.5.0. This establishes normal-operation entity acceptance on the tested hood, not a separately logged verification of each regression step. No additional TX traces, endpoint feedback or lost-link tests were supplied. Stable v0.5.0 promotes the same implementation and limitations.
+
+## B06 — Manual post-run evidence and v0.6.0b1
+
+The supplied decompiled app archive includes its merged string resources. Manual post-run uses the source-derived one-byte command RX `06`; its UI only requests activation when the fan is running. The app resources for fan off, after-run cancellation and automatic after-run are distinct strings, but the latter two have no dedicated mapping in the 2018 delegate and would fall through to the default 00 byte. Their real effects are not independently validated; do not use that fallback to implement cancel or emulate the automatic mode.
+
+Owner's passive physical test on stable v0.5.0 (selected anonymized frames):
+
+| Event | TX | Fan level | Post-run active |
+| --- | --- | --- | --- |
+| Fan level 1 | `09 82 08 00` | 1 | No |
+| Manual post-run pressed | `29 82 08 00` | 1 | Yes |
+| Approximately 10 min 1 s later | `08 82 08 00` | 0 | No |
+| Cooktop automation starts fan and light | `0b 80 00 00` | 3 | No |
+
+The XOR change on activation is 20 in the first byte (bit 5). The actual fan remained at level 1 during manual post-run and stopped automatically on timeout; this verified TX feedback before BLE activation was tested. The duration is a single observed interval, not a configurable or guaranteed timer. No remaining-time field is known.
+
+The owner also reported Connect 2.0 normally activates the cooktop light and fan level 3 on cooking, then level 1 plus automatic post-run when cooking stops. In this capture the start occurred, but the expected off transition did not occur. No current CF snapshot or cause is established. Earlier observed CF `bf 01 00` indicates automatic mode enabled (bit 7) and automatic post-run configuration clear (bit 6). These are separate configuration fields, not manual post-run support. The app has separate named configuration mappings `1e` and `22`, and the decompiled callback attempts `1e` twice on initial CF receipt, apparently as a workaround. Do not copy that behavior, infer Connect 2.0 ownership from those bits, or change configuration to investigate. Earlier manual experimentation included `1e` without confirmed application. The stable native integration does not send `1e`, `22` or learning/configuration commands.
+
+The v0.6.0 implementation exposes a Start post-run button and a read-only Post-run active binary sensor. No distinct manual post-run presence flag exists in the source; availability requires a ready session, known ordinary running fan level (1–4), and inactive trailing flag. The command rechecks latest TX under the shared lock, writes `06` once with no response, and requires a fresh TX with bit 5 set. A repeated request when active is a no-op; no command is sent when off, unavailable or outside ordinary levels. No optimistic status, artificial countdown, fan-speed override, configuration/cancel/learning commands or automatic retry. The sensor reports bit 5 independently of fan level and how post-run was initiated. A failed command follows the existing invalidate/reconnect path. The owner tested v0.6.0b1 and confirmed normal BLE post-run activation, including the physical remote's illuminated post-run indicator after HA activation. Activating from the physical remote also updated the HA post-run sensor. No new raw TX captures, individual timer durations or Connect 2.0 off-transition results were supplied. This establishes normal-operation acceptance on the tested hood, not a proof of other models' behavior. Stable v0.6.0 retains the same runtime implementation.
 
 ## Open questions / verification work
 

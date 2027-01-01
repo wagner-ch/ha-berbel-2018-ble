@@ -1,6 +1,6 @@
 # Incremental development roadmap
 
-Current baseline: **v0.5.0 release-ready, owner accepted the v0.5.0b3 lift controls; v0.4.0 is the latest published stable until owner release** (v0.3.0 is the preceding stable release; v0.2.1 HACS installation and v0.2.0 fan/effect acceptance also recorded). Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
+Current baseline: **v0.6.0 release-ready after owner acceptance of v0.6.0b1 post-run controls; v0.5.0 is the latest published stable until owner release. The next milestone is v1.0.0 release readiness (B07), not new functionality.** Each task is a separate branch/review. Only execute the task that the owner explicitly requests next; do not implement everything at once. See AGENTS.md and PROTOCOL.md for safety, architecture and evidence rules.
 
 | Task | Target | Status | Outcome |
 |---|---|---|---|
@@ -9,9 +9,9 @@ Current baseline: **v0.5.0 release-ready, owner accepted the v0.5.0b3 lift contr
 | B02-P | v0.2.1 | Done; owner reports installation worked | GitHub release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Done; owner reports fully functional and stable | Cooktop and ceiling lights |
 | B04 | v0.4.0 | Done; owner accepted v0.4.0b5; v0.4.0 published | Three dimmable lights |
-| B05 | v0.5.0 | Done; owner accepted v0.5.0b3; stable v0.5.0 ready for merge and release | Lift |
-| B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
-| B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
+| B05 | v0.5.0 | Done; owner accepted v0.5.0b3; v0.5.0 merged and published | Lift |
+| B06 | v0.6.0 | Done; owner accepted v0.6.0b1; ready for merge and stable release | Manual post-run button and activity sensor |
+| B07 | v1.0.0 | Next — not started | Release readiness, compatibility documentation and packaging review |
 
 Version numbers are targets, not automatic tag instructions. B04/B05 may expose more limited controls or be delayed if the protocol cannot support the desired semantics. Do not mark done solely because code compiles.
 
@@ -23,7 +23,7 @@ Version numbers are targets, not automatic tag instructions. B04/B05 may expose 
 
 ## B02 — Fan control (0.2.0, accepted)
 
-The owner requested a separate integration domain to avoid collision with newer Berbel hoods: `berbel_2018_ble` is the permanent domain and installed directory (HA domains use underscores). The candidate corrects all folder/domain/test references. The original `berbel` test needs one-time setup as a new integration; existing config entries are not auto-migrated. Review README before upgrading. No unrelated integration should be removed.
+The owner requested a separate integration domain to avoid collision with newer Berbel hoods: `berbel_2018_ble` is the permanent domain and installed directory (HA domains use underscores). The candidate corrects all folder/domain/test references. The original `berbel` test needs one-time setup as a new integration; existing config entries are not auto-migrated. Review the installation and migration guide in USAGE.md before upgrading. No unrelated integration should be removed.
 
 **Goal:** Add a native Home Assistant fan entity under the same device, with fan on/off and ordinary discrete speed control, using notification-confirmed TX level. No lights or lift changes. Treat the off byte and speed mapping as provisional until accepted on hardware; guard the feature with review and do not deploy automatically.
 
@@ -141,7 +141,7 @@ Record per-light observations (including lack of change):
 
 - Use the manually invoked administrator action `berbel_2018_ble.capture_dimming_diagnostics` on a ready local session. No startup or reconnect probe, extra client, RX writes, unknown characteristic value writes, or configuration commands. BLE notify enable/disable may configure CCCDs.
 - Observe the two UUIDs in PROTOCOL.md for 60 seconds, using bounded periodic reads and notifications plus the existing TX/CF stream. Serialize individual GATT operations with the existing command lock; no lock during the waiting period. Keep values opaque and return the most recent bounded capture through integration diagnostics. Track errors without logging private paths; stop on session end, attempt unsubscribe before disconnect, and report cleanup failures without retrying capture automatically.
-- Owner publishes the beta via the reviewed branch workflow and tests one physical-remote light at a time, following the README procedure. Download each capture before starting another. Record events/times, brightness behavior and whether normal controls continue to function. A successful software test is not evidence that the extra characteristics carry brightness.
+- Owner publishes the beta via the reviewed branch workflow and tests one physical-remote light at a time, following the USAGE.md procedure. Download each capture before starting another. Record events/times, brightness behavior and whether normal controls continue to function. A successful software test is not evidence that the extra characteristics carry brightness.
 - Owner completed three 60-second captures (68, 67, 64 events, no errors/drops). No brightness change in TX/CF; both unknown values were always 00. See PROTOCOL.md for the aggregate. Feedback investigation is complete for these tests; no absolute brightness feedback has been established. No B04-B control implementation or stable release unless actual feedback/stop semantics are established and separately approved.
 
 ### B04-A3 — Owner-approved supervised start/stop beta (v0.4.0b3)
@@ -149,7 +149,7 @@ Record per-light observations (including lack of change):
 - Expose only the admin test action `berbel_2018_ble.test_dimming_pulse`. Require explicit supervised confirmation, a ready current session, an already-on supported light and a duration from 0.5, 1 or 2 seconds. Ceiling CF establishes presence, not a separate dimmer flag; its actual remote dimmer is owner-observed. No normal dimming entities, automations, brightness or direction commands.
 - Use only the three source pairs in PROTOCOL.md, one start and one paired-stop attempt, with a host deadline measured from start submission and a bounded stop write. Reject simultaneous tests/diagnostic capture or busy lock; use the existing shared lock for the entire pulse. Stop early on interruption, capability/light-off change or orderly unload if the original client is still linked; never retry or send stop to another session. No startup or reconnect activation.
 - If start/stop delivery is uncertain, invalidate the original session, block any new experimental pulse until explicit reload after owner verifies the physical lamp, and report a clear error. No claim that a write submission confirms actual stop. Do not deliberately disconnect mid-ramp to test failure; observe only normal short pulses under supervision.
-- Follow the README hardware checklist per light. Start at 0.5s, check visible dimming, direction, stable brightness after stop, other lights/fan unchanged. Try 1s or 2s only if the previous test has physically stopped. Record logs and `last_dimming_test` in downloaded diagnostics. Stop testing if a lamp keeps ramping; use its ordinary remote or switch it off. A successful software test does not establish hardware acceptance.
+- Follow the USAGE.md hardware checklist per light. Start at 0.5s, check visible dimming, direction, stable brightness after stop, other lights/fan unchanged. Try 1s or 2s only if the previous test has physically stopped. Record logs and `last_dimming_test` in downloaded diagnostics. Stop testing if a lamp keeps ramping; use its ordinary remote or switch it off. A successful software test does not establish hardware acceptance.
 - Owner confirmed cooktop 0.5s almost imperceptible, 1s noticeable, next pulse reverses, brightness stable after stop; confirmed effect and ceiling worked and stopped reliably. Diagnostics confirm cooktop and ceiling start/stop submissions; effect acceptance is owner-observed. Normal short pulses are hardware-accepted on this hood. Lost-link stop remains unverifiable; the owner explicitly approved relative beta controls with that limitation.
 
 ### B04-B — Owner-approved relative beta (v0.4.0b4)
@@ -177,7 +177,7 @@ Record per-light observations (including lack of change):
 
 ## B05 — Lift (evidence and human supervision first)
 
-Target v0.5.0. Branch `feature/b05-lift-control`, based on published v0.4.0. B05 is complete for normal operation on the tested hood; release promotion pending owner merge and publication.
+Target v0.5.0. Branch `feature/b05-lift-control`, based on published v0.4.0. B05 is complete for normal operation on the tested hood; owner merged PR #7 and published v0.5.0.
 
 ### B05-A — Owner observations and passive verification (v0.5.0b1)
 
@@ -193,19 +193,31 @@ Expose only the admin test action `berbel_2018_ble.test_lift_command` with expli
 
 Add Lift up / Lift down / Lift stop buttons to the existing device, created once when initialized CF reports lift support. Reuse the hardware-accepted b2 command path, preserving the supervised test action, direction latch, no-op for repeated direction, shared lock, same-session TX confirmation and uncertainty block. Stop is available only when a direction is selected; all controls are unavailable for missing capability, disconnected/unready or reserved selection, or uncertain commands. A busy request is rejected; the normal physical remote remains the fallback. No new position estimate, cover state, movement sensor, autonomous timed travel, retry or automatic stop. Existing diagnostics show the selected direction rather than physical movement.
 
-**Acceptance:** The owner installed v0.5.0b3, reported that the lift buttons work perfectly, and requested promotion to stable v0.5.0. This is overall normal-operation hardware acceptance on the owner's hood, not a separate trace for every regression case. The 115 offline tests passed for b3. Preserve the README supervised regression checklist for future upgrades and other hoods. Unknown physical movement, position, endpoint feedback and disconnect-stop behavior remain documented limits. Stable promotion changes only documentation and manifest version, not runtime implementation.
+**Acceptance:** The owner installed v0.5.0b3, reported that the lift buttons work perfectly, and requested promotion to stable v0.5.0. This is overall normal-operation hardware acceptance on the owner's hood, not a separate trace for every regression case. The 115 offline tests passed for b3. Preserve the USAGE.md supervised regression checklist for future upgrades and other hoods. Unknown physical movement, position, endpoint feedback and disconnect-stop behavior remain documented limits. Stable promotion changes only documentation and manifest version, not runtime implementation.
 
-## B06 — Additional features
+## B06 — Manual post-run (done)
 
-First add read-only filter saturation diagnostics/binary sensors using TX bits 4 and 11. Owner verifies semantics with app or actual indicated state. Then optionally after-run and recirculation, separately and only when control semantics are established; do not conflate active trailing with power off. Maintenance resets, factory reset, configuration curve/lift changes and auto learning are explicitly excluded unless specifically requested and verified. Add capabilities only when evidence supports them.
+### B06-A — Manual post-run (v0.6.0b1)
 
-## B07 — Release readiness
+Branch `feature/b06-post-run`, based on published v0.5.0. The owner prioritized manual post-run. Source resources confirm RX 06 and passive logs verify TX bit 5, fan level 1 during the timer and automatic off after approximately 10 minutes. No fixed timer or remaining time is established. CF bit 6 is automatic post-run configuration, not manual support. See PROTOCOL.md B06.
 
-- Preserve working installation config and unique IDs; remove personal default MAC before publishing; clean translations and public documentation.
-- Test restart/reconnect/unload, remote/app coexistence, and HA API compatibility against the intended Core release(s). Document confirmed model(s) and unsupported hardware/proxies.
-- Maintain the B02-P package layout, release ZIP, README links and GitHub Actions CI. Verify HACS install/update and consider optional default-store submission; do not require HACS for manual deployment.
-- Expand the existing GitHub Actions CI with HA-specific validation only if approved. Explicitly protect main and review changes via pull requests.
-- Owner approves release/version/tag, license and whether the repo is public. Do not include private traces, MAC addresses, proprietary Android source or secrets in releases.
+Add Start post-run button (only on a ready session with ordinary level 1–4 and inactive post-run) and Post-run active binary sensor (current confirmed TX bit, independent of fan level and activation source). Read latest state under the shared lock, send once and confirm via fresh TX, no retry. Already-active requests are no-ops; no writes when fan is off or unknown. Preserve normal fan, light, dimming and lift controls. No configuration writes, timer emulation or guessed cancel command.
+
+**Owner acceptance:** The owner tested v0.6.0b1 and reported that post-run works. The physical remote's timer indicator lights when post-run is started from HA, and physical-remote activation toggles the HA status. The owner requested stable v0.6.0. No new TX traces, per-speed timing data or Connect 2.0 off-transition result were supplied. Normal-operation acceptance is recorded for the tested hood. All 122 offline tests passed for b1. Stable promotion changes only documentation and manifest version; no feature or runtime code changes. Retain the supervised regression checklist in USAGE.md.
+
+## B07 — v1.0.0 release readiness (next; not started)
+
+The owner requested that v0.6.0 be the feature baseline and the next milestone be v1.0.0. Do not begin B07 until explicitly instructed, and do not implement new functionality as part of this release promotion.
+
+- Review integration metadata, documentation, translations, stable IDs, licensing/provenance and privacy of public diagnostics. Preserve the existing domain and configuration.
+- Review restart/reconnect/unload, remote/app coexistence, and HA API compatibility against the intended Core release(s). Document confirmed hardware and unsupported models/proxies without claiming untested compatibility.
+- Verify HACS install/update, rollback, CI checks and manual ZIP packaging. Consider optional HACS default-store submission separately when the requirements are verified and the owner approves.
+- Review failure handling, tests and remaining documented limitations. Any necessary runtime correction must be separately reviewed and approved, then tested; do not bundle speculative new features into v1.0.
+- Prepare the v1.0.0 release candidate for owner review and hardware acceptance; owner approves merge and publication.
+
+### Deferred ideas (after v1.0; not scheduled)
+
+Read-only filter saturation status (TX bits 4 and 11), optional recirculation and other mode features may be considered later in separate, explicitly requested tasks. Maintenance resets, factory reset, configuration curve/lift changes and auto learning remain excluded unless specifically requested and verified. Do not implement these ideas during release readiness.
 
 ## Fan task prompt (historical; for review/fixes only)
 

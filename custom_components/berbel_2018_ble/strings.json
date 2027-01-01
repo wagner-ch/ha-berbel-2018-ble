@@ -17,5 +17,69 @@
     "abort": {
       "single_instance_allowed": "This version supports one Berbel hood."
     }
+  },
+  "services": {
+    "capture_dimming_diagnostics": {
+      "name": "Capture dimming diagnostics",
+      "description": "Observe two unknown BLE characteristics and TX/CF for 60 seconds. Operate the lights using the physical remote, then download integration diagnostics. No hood control commands are sent."
+    },
+    "test_dimming_pulse": {
+      "name": "Test dimming pulse (experimental)",
+      "description": "Supervised hardware test only. Sends one source-derived start/stop pair, without brightness or physical stop confirmation. Keep the remote handy; never automate.",
+      "fields": {
+        "light": {
+          "name": "Light",
+          "description": "Choose the supported light that is already on."
+        },
+        "seconds": {
+          "name": "Duration",
+          "description": "Choose 0.5, 1 or 2 seconds. Start at 0.5 seconds."
+        },
+        "supervised": {
+          "name": "Supervised",
+          "description": "Confirm you are watching the hood and have the physical remote available."
+        }
+      }
+    },
+    "dim_light": {
+      "name": "Dim light (relative)",
+      "description": "Pulse an already-on light for 1\u20138 seconds in the direction selected by the hood. No absolute brightness feedback; supervised beta use only.",
+      "fields": {
+        "light": {
+          "name": "Light",
+          "description": "Choose the supported light that is already on."
+        },
+        "seconds": {
+          "name": "Duration",
+          "description": "Whole seconds from 1 to 8; defaults to 1 second."
+        }
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "dim_cooktop": {
+        "name": "Dim cooktop light"
+      },
+      "dim_effect": {
+        "name": "Dim effect light"
+      },
+      "dim_ceiling": {
+        "name": "Dim ceiling light"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Estimated dimming calibration",
+        "description": "Seconds from maximum to minimum brightness. Start with 8 seconds for each light. Values are estimates; the maximum pulse remains 8 seconds. Changing options reloads the integration; cycle lights off and on to re-establish their brightness.",
+        "data": {
+          "cooktop_sweep_seconds": "Cooktop full-range seconds",
+          "effect_sweep_seconds": "Effect full-range seconds",
+          "ceiling_sweep_seconds": "Ceiling full-range seconds"
+        }
+      }
+    }
   }
 }

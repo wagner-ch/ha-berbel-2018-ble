@@ -16,7 +16,8 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(packages, {"berbel_2018_ble"})
         self.assertFalse((ROOT / "berbel_2018_ble").exists())
         for name in ("__init__.py", "config_flow.py", "connection.py", "const.py",
-                     "gatt.py", "protocol.py", "fan.py", "light.py", "diagnostics.py",
+                     "gatt.py", "protocol.py", "fan.py", "light.py", "button.py", "diagnostics.py",
+                     "dimming_probe.py", "brightness.py", "services.py", "services.yaml",
                      "strings.json", "translations/en.json", "manifest.json", "brand/icon.png"):
             with self.subTest(name=name):
                 self.assertTrue((PACKAGE / name).is_file())
@@ -40,6 +41,39 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual((PACKAGE / "LICENSE").read_bytes(), license_text)
         self.assertTrue((ROOT / "THIRD_PARTY_NOTICES.md").is_file())
         self.assertIn("[MIT License](LICENSE)", (ROOT / "README.md").read_text())
+
+    def test_dimming_diagnostic_action_metadata(self):
+        action = "capture_dimming_diagnostics"
+        self.assertIn(action + ":", (PACKAGE / "services.yaml").read_text())
+        for path in ("strings.json", "translations/en.json"):
+            metadata = json.loads((PACKAGE / path).read_text())["services"][action]
+            self.assertTrue(metadata["name"])
+            self.assertIn("60 seconds", metadata["description"])
+
+    def test_supervised_dimming_action_metadata(self):
+        action = "test_dimming_pulse"
+        self.assertIn(action + ":", (PACKAGE / "services.yaml").read_text())
+        for path in ("strings.json", "translations/en.json"):
+            metadata = json.loads((PACKAGE / path).read_text())["services"][action]
+            self.assertTrue(metadata["name"])
+            self.assertEqual(set(metadata["fields"]), {"light", "seconds", "supervised"})
+            self.assertIn("never automate", metadata["description"].lower())
+
+    def test_relative_dim_button_and_action_metadata(self):
+        self.assertIn("dim_light:", (PACKAGE / "services.yaml").read_text())
+        for path in ("strings.json", "translations/en.json"):
+            metadata = json.loads((PACKAGE / path).read_text())
+            self.assertEqual(set(metadata["services"]["dim_light"]["fields"]), {"light", "seconds"})
+            for channel in ("cooktop", "effect", "ceiling"):
+                self.assertTrue(metadata["entity"]["button"]["dim_" + channel]["name"])
+        self.assertIn("Platform.BUTTON", (PACKAGE / "__init__.py").read_text())
+
+    def test_brightness_calibration_metadata(self):
+        for path in ("strings.json", "translations/en.json"):
+            metadata = json.loads((PACKAGE / path).read_text())
+            self.assertEqual(set(metadata["options"]["step"]["init"]["data"]),
+                             {"cooktop_sweep_seconds", "effect_sweep_seconds", "ceiling_sweep_seconds"})
+        self.assertIn("OptionsFlowWithReload", (PACKAGE / "config_flow.py").read_text())
 
     def test_icon_and_readme_links(self):
         png = (PACKAGE / "brand/icon.png").read_bytes()

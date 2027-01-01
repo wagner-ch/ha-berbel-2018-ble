@@ -1,18 +1,28 @@
 """Native Berbel 2018 BLE integration."""
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS, Platform
+from homeassistant.helpers import config_validation as cv
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.typing import ConfigType
 
 from .connection import BerbelConnection
-from .const import CONF_ADAPTER, ADAPTER_AUTO
+from .const import CONF_ADAPTER, ADAPTER_AUTO, DOMAIN
+from .services import async_setup_services
 
-PLATFORMS = [Platform.LIGHT, Platform.FAN]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+PLATFORMS = [Platform.LIGHT, Platform.FAN, Platform.BUTTON]
 type BerbelConfigEntry = ConfigEntry[BerbelConnection]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: BerbelConfigEntry) -> bool:
     connection = BerbelConnection(
-        hass, entry.data[CONF_ADDRESS], entry.data.get(CONF_ADAPTER, ADAPTER_AUTO)
+        hass, entry.data[CONF_ADDRESS], entry.data.get(CONF_ADAPTER, ADAPTER_AUTO), entry.options
     )
     entry.runtime_data = connection
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

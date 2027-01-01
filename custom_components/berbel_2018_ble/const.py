@@ -37,6 +37,26 @@ LIGHT_CAPABILITIES = {
     LightChannel.CEILING: "ceiling_light",
 }
 
+# Start/stop pairs accepted by the owner on the tested hood in v0.4.0b3.
+DIM_PULSES = {
+    LightChannel.COOKTOP: (b"\x0f", b"\x10"),
+    LightChannel.EFFECT: (b"\x11", b"\x12"),
+    LightChannel.CEILING: (b"\x25", b"\x26"),
+}
+DIM_CAPABILITIES = {
+    LightChannel.COOKTOP: "cooktop_dimmer",
+    LightChannel.EFFECT: "effect_dimmer",
+    # CF has no separate ceiling-dimmer bit. Presence plus the owner's
+    # observation of a dimmable ceiling light supports this supervised test.
+    LightChannel.CEILING: "ceiling_light",
+}
+DIM_TEST_SECONDS = (0.5, 1.0, 2.0)  # Original supervised test action.
+DIM_SECONDS = tuple(range(1, 9))
+DIM_DEFAULT_SECONDS = 1
+DIM_START_TIMEOUT = 2
+DIM_STOP_TIMEOUT = 3
+
+
 # Ordinary fan commands accepted by the owner on the tested hood.
 FAN_OFF = b"\x00"
 FAN_LEVEL_1 = b"\x01"

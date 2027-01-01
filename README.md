@@ -15,11 +15,11 @@ This is an unofficial integration for the 2018 BLE smartphone protocol, not the 
 3. Open **Berbel 2018 BLE** in HACS and select **Download**. Choose v0.2.1 or later when available, or the default branch once the packaging changes have been merged. Do not select the old v0.1.0 prerelease.
 4. Restart Home Assistant Core. Continue to configuration below.
 
-No listing in the default HACS catalogue is required. The button opens HACS; the user must confirm the download. For the packaging review branch, use the manual ZIP or branch archive below until the package is on the default branch or an approved release.
+No listing in the default HACS catalogue is required. The button opens HACS; the user must confirm the download. For unreleased review branches, use the manual ZIP or branch archive below until the change is merged or an approved release is available.
 
 ### Option 2 — Manual installation
 
-1. Download the [repository source archive](https://github.com/wagner-ch/ha-berbel-2018-ble/archive/refs/heads/main.zip) after packaging is merged, or download the chosen candidate branch archive for testing.
+1. Download the [repository source archive](https://github.com/wagner-ch/ha-berbel-2018-ble/archive/refs/heads/main.zip) or download the chosen candidate branch archive for testing.
 2. Copy the complete `custom_components/berbel_2018_ble` directory into your HA configuration directory's `custom_components/` folder. This must produce `/config/custom_components/berbel_2018_ble/manifest.json`.
 3. Alternatively, download the manual-install ZIP from an approved GitHub release or the [GitHub Actions](https://github.com/wagner-ch/ha-berbel-2018-ble/actions) workflow artifacts (GitHub login may be required). Unzip the outer Actions artifact if applicable, then extract the versioned ZIP into the HA configuration directory. It already contains the `custom_components/berbel_2018_ble/` path.
 4. Restart Home Assistant Core.
@@ -34,7 +34,7 @@ No extra YAML, Python installation or host-side service is needed. The integrati
 2. Verify a local USB Bluetooth adapter is available in **Settings → Connectivity → Bluetooth → Adapters** (or **Devices & services → Bluetooth** on older versions).
 3. After installing and restarting HA, click the button above or open **Settings → Devices & services → Add integration** and search **Berbel 2018 BLE**.
 4. Enter your hood's Bluetooth address and leave adapter as `auto` unless you need to restrict it to a specific local Linux adapter, such as `hci0`.
-5. Allow up to a couple of minutes for discovery and initial notifications. Both entities remain unavailable until TX and CF are received; the fan also requires a known level.
+5. Allow up to a couple of minutes for discovery and initial notifications. Entities remain unavailable until TX and CF are received; the fan also requires a known level. The optional ceiling light appears after a ready session reports its capability (v0.3.0).
 
 The setup button configures an installed integration; it does not install code. If upgrading an existing `berbel_2018_ble` installation, skip this configuration step and keep your existing entry.
 
@@ -48,14 +48,26 @@ For manual updates, replace only the `berbel_2018_ble` component directory with 
 
 The HA domain is now `berbel_2018_ble`: it must match the installed directory, and HA domain names use underscores, not hyphens. The previous test used domain `berbel`. HA treats a domain change as a different integration: existing config entries/entity registry IDs and automations do not migrate automatically. If you installed the original test, back it up and remove **only our old Berbel 2018 test entry and component directory** before configuring the new integration. Do not remove or override an unrelated newer-hood integration using `berbel`. If already using the new domain, keep its config entry. Avoid two simultaneous connections to the same hood.
 
-## Supported functionality (0.2.x)
+## Supported functionality (0.3.0 candidate)
 
-- One hood, one local adapter, one effect/normal light (on/off) and one fan entity (four ordinary levels and power).
+- One hood, one local adapter, one fan entity (four ordinary levels and power), and separate on/off lights: cooktop, effect/normal, and optional ceiling/ambience.
 - Live TX/CF decoding and downloadable integration diagnostics (including fan level and the cooktop/effect/ceiling state bits).
 - Connection retries with backoff, notification-confirmed state and unload cleanup.
 - No state change on startup. If turning the light on/off is unnecessary, no command is sent. If a command fails or is unconfirmed, it is **not repeated**; the integration reconnects and reads actual state via fresh notifications.
 
-Other light controls, dimming and lift entities are intentionally not exposed yet. The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood, including ordinary fan control and the existing effect light. v0.2.1 changes packaging only. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
+Dimming and lift entities are intentionally not exposed yet. The owner confirmed all v0.2.0 acceptance tests succeeded on the tested hood and reported successful HACS installation for the v0.2.1 packaging work. The v0.3.0 cooktop and ceiling mappings are source-derived and pass offline tests; physical verification of their individual functions is pending. The lift should not be tested unattended. Dimming commands in the decompiled app are start/stop rather than absolute levels; brightness feedback is not established.
+
+## Light control (B03)
+
+| Entity | Function | Capability |
+|---|---|---|
+| Cooktop light | Kochfeldbeleuchtung | No explicit presence bit in CF; available after initialization, even without dimming support |
+| Effect light | Normal/Effektlicht | Existing entity/unique ID preserved; available if CF indicates effect-light support |
+| Ceiling light | Deckenbeleuchtung / ambience | Created once per entry load when a ready session reports ceiling-light support; unavailable if the capability is later absent |
+
+All lights are on/off only. The new cooktop (RX `09`, TX bit 3) and ceiling (RX `0d`, TX bit 19) actions use the existing shared connection and command lock. Each request sends at most one toggle when the current state differs from the target; the corresponding TX bit must confirm the new state. An uncertain write is never repeated automatically.
+
+For hardware acceptance, install the candidate ZIP without deleting the existing config entry, restart HA, and test each light on and off individually. Check that the other lights and fan remain unchanged, repeated on/off requests are no-ops, and the physical remote updates HA. If the light labels or capabilities do not match the actual hood, stop and send diagnostics; do not try unverified commands. See ROADMAP.md for the regression checklist.
 
 ## Fan control and regression testing
 
@@ -91,7 +103,7 @@ These payloads are examples from the notebook test, not fixed expected values.
 - **registering_local_gatt**: BlueZ rejected or timed out registering a local service. Inspect the error (especially D-Bus access permissions or missing GattManager1).
 - **connecting**: BLE link/service discovery failed or timed out.
 - **waiting_for_notifications**: local service registered and BLE connected, but the hood did not send the initial state/config. This is the key initialization failure; no device command will be sent.
-- **fan level / effect toggle command unconfirmed**: the command was attempted, but no matching TX state was received. The integration will reconnect without automatically repeating the command.
+- **fan level / light toggle command unconfirmed**: the command was attempted, but no matching TX state was received. The integration will reconnect without automatically repeating the command.
 - **ready**: both TX and CF received. Test actual control.
 
 If setup fails, send the downloaded diagnostics and debug log. Remove the integration or disable it before using another BLE client. Reloading or removing it disconnects the BLE link and unregisters its local GATT service; it does not switch the hood or its lights off.
@@ -103,13 +115,17 @@ If setup fails, send the downloaded diagnostics and debug log. Remove the integr
 - RX (write without response): `00a12d11-2172-4aae-869e-777e169ea742`.
 - TX (notify): `69d54653-9e77-440a-8bf7-008f31665cd7`.
 - CF (notify): `5028feb8-ff3a-4c41-97f2-44d76d01edd9`.
-- Effect command: one byte `08`. TX bit 9 (byte 1, bit 1) is the state.
+- Light commands: one-byte `08` (effect, TX bit 9), `09` (cooktop, TX bit 3) and `0d` (ceiling, TX bit 19); only effect is hardware-confirmed so far.
 - TX first three bytes are little-endian. Extra bytes are preserved in diagnostics. No commands are sent to config characteristics, including the app's ConNach- workaround.
 
 ## Validation
 
-This code targets modern HA Core (Python 3.12+ with config entry runtime_data and shared Bluetooth discovery APIs). The pure protocol, fake-client lifecycle and command behavior can be tested using `python3 -m unittest discover -s tests -v` from the extracted archive root. The owner reports all v0.2.0 tests succeeded on the HAOS VM. v0.2.1 preserves the runtime and adds HACS metadata, repository layout, and CI packaging. The offline checks do not replace testing HACS installation/update on a live HA instance.
+This code targets modern HA Core (Python 3.12+ with config entry runtime_data and shared Bluetooth discovery APIs). The pure protocol, fake-client lifecycle and command behavior can be tested using `python3 -m unittest discover -s tests -v` from the extracted archive root. The owner reports all v0.2.0 tests succeeded on the HAOS VM. v0.2.1 added HACS metadata, repository layout and CI packaging; the owner confirmed installation worked. v0.3.0 adds two light entities and checks for supported capabilities. The offline checks do not replace testing the new controls on a live HA instance.
 
 To build and validate the manual-install ZIP locally from a committed Git checkout, run `python3 scripts/build_package.py`. The output is `dist/berbel_2018_ble-<manifest version>.zip`; it contains only committed integration files, relative to the HA configuration directory. HACS uses the normal repository tree, not this optional ZIP. Versioned releases are only published after approval.
 
 HA Bluetooth developer reference: https://contributors.home-assistant.io/core/integrations/bluetooth/
+
+## License
+
+[MIT License](LICENSE) — use, modify and redistribute this project's original code, documentation and icon, including commercially, with the copyright and license notice retained. Third-party components retain their own licenses. See [Third-party notices and provenance](THIRD_PARTY_NOTICES.md).

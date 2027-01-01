@@ -34,6 +34,13 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue(manifest["codeowners"])
         self.assertTrue(manifest["config_flow"])
 
+    def test_license_in_repository_and_installation(self):
+        license_text = (ROOT / "LICENSE").read_bytes()
+        self.assertIn(b"MIT License", license_text)
+        self.assertEqual((PACKAGE / "LICENSE").read_bytes(), license_text)
+        self.assertTrue((ROOT / "THIRD_PARTY_NOTICES.md").is_file())
+        self.assertIn("[MIT License](LICENSE)", (ROOT / "README.md").read_text())
+
     def test_icon_and_readme_links(self):
         png = (PACKAGE / "brand/icon.png").read_bytes()
         self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")

@@ -12,7 +12,8 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
     ADAPTER_AUTO, CF_UUID, COMMAND_TIMEOUT, CONFIRM_TIMEOUT, CONNECT_TIMEOUT,
-    EFFECT_TOGGLE, FAN_COMMANDS, FAN_SPEED_COUNT, INITIAL_TIMEOUT, RX_UUID, SERVICE_UUID, TX_UUID,
+    FAN_COMMANDS, FAN_SPEED_COUNT, INITIAL_TIMEOUT, LIGHT_CAPABILITIES, LIGHT_TOGGLES,
+    LightChannel, RX_UUID, SERVICE_UUID, TX_UUID,
 )
 from .gatt import LocalGatt
 from .protocol import HoodState, decode_cf, decode_tx, local_adapter_path
@@ -294,14 +295,34 @@ class BerbelConnection:
                     "without repeating the command"
                 ) from exc
 
-    async def set_effect(self, target: bool) -> None:
-        """Exactly one effect toggle at most, verified by TX."""
-        def prepare(state: HoodState):
-            if state.effect == target:
-                return None
-            return EFFECT_TOGGLE, lambda updated: updated.effect == target
+    def supports_light(self, channel: LightChannel) -> bool:
+        """Use initial/current CF; do not infer presence from a dimmer bit."""
+        if self.config is None:
+            return False
+        capability = LIGHT_CAPABILITIES[channel]
+        return capability is None or self.config.get(capability) is True
 
-        await self._command("effect toggle", prepare)
+    async def set_light(self, channel: LightChannel, target: bool) -> None:
+        """At most one toggle, confirmed by the corresponding current TX bit."""
+        if not isinstance(channel, LightChannel) or type(target) is not bool:
+            raise HomeAssistantError("Invalid Berbel light request")
+
+        def prepare(state: HoodState):
+            # Capability and target state must be checked under the common lock,
+            # after earlier commands and any intervening CF/TX notifications.
+            if not self.supports_light(channel):
+                raise HomeAssistantError(f"Berbel {channel.value} light is unsupported")
+            if getattr(state, channel.value) == target:
+                return None
+            return LIGHT_TOGGLES[channel], lambda updated: (
+                self.supports_light(channel) and getattr(updated, channel.value) == target
+            )
+
+        await self._command(f"{channel.value} toggle", prepare)
+
+    async def set_effect(self, target: bool) -> None:
+        """Retain the original effect-control entry point."""
+        await self.set_light(LightChannel.EFFECT, target)
 
     @staticmethod
     def _fan_request(state: HoodState, level: int):

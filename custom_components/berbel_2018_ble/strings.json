@@ -72,15 +72,6 @@
   },
   "entity": {
     "button": {
-      "dim_cooktop": {
-        "name": "Dim cooktop light"
-      },
-      "dim_effect": {
-        "name": "Dim effect light"
-      },
-      "dim_ceiling": {
-        "name": "Dim ceiling light"
-      },
       "lift_up": {
         "name": "Lift up"
       },

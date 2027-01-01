@@ -60,13 +60,13 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(set(metadata["fields"]), {"light", "seconds", "supervised"})
             self.assertIn("never automate", metadata["description"].lower())
 
-    def test_relative_dim_button_and_action_metadata(self):
+    def test_relative_dim_action_retained_without_button_metadata(self):
         self.assertIn("dim_light:", (PACKAGE / "services.yaml").read_text())
         for path in ("strings.json", "translations/en.json"):
             metadata = json.loads((PACKAGE / path).read_text())
             self.assertEqual(set(metadata["services"]["dim_light"]["fields"]), {"light", "seconds"})
             for channel in ("cooktop", "effect", "ceiling"):
-                self.assertTrue(metadata["entity"]["button"]["dim_" + channel]["name"])
+                self.assertNotIn("dim_" + channel, metadata["entity"]["button"])
         self.assertIn("Platform.BUTTON", (PACKAGE / "__init__.py").read_text())
 
     def test_supervised_lift_action_metadata(self):

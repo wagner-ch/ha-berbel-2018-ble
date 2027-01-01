@@ -577,6 +577,30 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         config_entries = sys.modules["homeassistant.config_entries"]
         validation = types.ModuleType("homeassistant.helpers.config_validation")
         validation.config_entry_only_config_schema = lambda domain: domain
+        registry_module = types.ModuleType("homeassistant.helpers.entity_registry")
+        registry_records, removed = {}, []
+
+        def add_registered(entity_id, unique_id, *, domain="button",
+                           platform=const.DOMAIN, entry_id="test-entry"):
+            registry_records[entity_id] = types.SimpleNamespace(
+                domain=domain, platform=platform, unique_id=unique_id,
+                config_entry_id=entry_id,
+            )
+
+        def get_registered_id(domain, platform, unique_id):
+            return next((entity_id for entity_id, record in registry_records.items()
+                         if (record.domain, record.platform, record.unique_id)
+                         == (domain, platform, unique_id)), None)
+
+        def remove_registered(entity_id):
+            removed.append(entity_id)
+            del registry_records[entity_id]
+
+        registry = types.SimpleNamespace(
+            async_get_entity_id=get_registered_id, async_get=registry_records.get,
+            async_remove=remove_registered,
+        )
+        registry_module.async_get = lambda _hass: registry
         typing_module = types.ModuleType("homeassistant.helpers.typing")
         typing_module.ConfigType = dict
         const_module = types.ModuleType("homeassistant.const")
@@ -594,18 +618,38 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
             sys.modules, {
                 "homeassistant.const": const_module,
                 "homeassistant.helpers.config_validation": validation,
+                "homeassistant.helpers.entity_registry": registry_module,
                 "homeassistant.helpers.typing": typing_module,
             },
         ):
             spec.loader.exec_module(entrypoint)
 
         expected = {"fan", "cooktop_light", "effect_light", "ceiling_light",
-                    "cooktop_dim", "effect_dim", "ceiling_dim", "lift_up",
+                    "lift_up",
                     "lift_down", "lift_stop", "start_post_run", "post_run_active"}
         entities, unload_callbacks = [], []
         entry = self._pulse_entry()
         entry.data = {"address": TEST_ADDRESS, "adapter": "auto"}
         entry.options = {"cooktop_sweep_seconds": 7.0}
+        entry.entry_id = "test-entry"
+        # Include renamed old buttons, retained IDs, another integration,
+        # another hood and a different entity domain with the same unique ID.
+        retired = {
+            f"button.renamed_{channel.value}": f"{TEST_ADDRESS}_{channel.value}_dim"
+            for channel in const.LightChannel
+        }
+        for entity_id, unique_id in retired.items():
+            add_registered(entity_id, unique_id)
+        for suffix in expected:
+            domain = ("light" if suffix.endswith("_light") else
+                      "fan" if suffix == "fan" else
+                      "binary_sensor" if suffix == "post_run_active" else "button")
+            add_registered(f"{domain}.retained_{suffix}", f"{TEST_ADDRESS}_{suffix}", domain=domain)
+        add_registered("button.other_hood", "02:00:00:00:00:02_cooktop_dim", entry_id="other-entry")
+        add_registered("button.other_integration", f"{TEST_ADDRESS}_cooktop_dim", platform="berbel")
+        add_registered("light.other_entity", f"{TEST_ADDRESS}_cooktop_dim", domain="light")
+        add_registered("button.similar_suffix", f"{TEST_ADDRESS}_extra_cooktop_dim")
+        preserved = {entity_id for entity_id in registry_records if entity_id not in retired}
         entry.async_on_unload = unload_callbacks.append
         modules = {"light": light, "fan": fan, "button": button, "binary_sensor": binary_sensor}
 
@@ -637,7 +681,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
                     await runtime._changed.wait()
 
         def assert_identity():
-            self.assertEqual(len(entities), 12)
+            self.assertEqual(len(entities), 9)
             self.assertEqual({e._attr_unique_id for e in entities},
                              {f"{TEST_ADDRESS}_{suffix}" for suffix in expected})
             for entity in entities:
@@ -652,6 +696,11 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
                 self.client = FakeClient(events=self.events)
                 self.assertTrue(await entrypoint.async_setup_entry(hass, entry))
                 runtime = entry.runtime_data
+                self.assertEqual(set(removed), set(retired))
+                self.assertEqual(len(removed), 3)
+                # Repeated setup must not remove matching unique IDs owned by
+                # another config entry, nor any of the nine retained entities.
+                self.assertEqual(set(registry_records), preserved)
                 try:
                     await wait_ready(runtime)
                     assert_identity()
@@ -690,6 +739,10 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.events[-2:], ["disconnect", "unregister"])
                 entities.clear()
                 unload_callbacks.clear()
+                if cycle == 0:
+                    add_registered("button.foreign_entry", f"{TEST_ADDRESS}_cooktop_dim",
+                                   entry_id="other-entry")
+                    preserved.add("button.foreign_entry")
         self.assertEqual(self.events.count("register"), 3)
         self.assertEqual(self.events.count("unregister"), 3)
 
@@ -1200,42 +1253,26 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         entry.async_on_unload = unload.append
         return entry, unload
 
-    async def test_dim_buttons_discovered_from_cf_once_and_ids_stable(self):
+    async def test_dim_capabilities_never_create_retired_buttons(self):
         entry, unload = self._button_entry()
         added = []
         await button.async_setup_entry(None, entry, added.extend)
         self.assertEqual(added, [])  # No optimistic entities before CF/TX.
-        # Keep the original dim-only assertions with lift capability absent.
-        self.client.initial_cf = "b7 01 00"
+        self.client.initial_cf = "b7 01 00"  # All dimmers, no lift.
         await self.start_session()
-        dims = [entity for entity in added if isinstance(entity, button.BerbelDimButton)]
-        self.assertEqual({entity._channel for entity in dims}, set(const.LightChannel))
-        self.assertEqual(len(added), 4)
-        for entity in dims:
-            self.assertEqual(entity._attr_unique_id, f"{TEST_ADDRESS}_{entity._channel.value}_dim")
-            self.assertEqual(entity._attr_device_info["identifiers"], {(const.DOMAIN, TEST_ADDRESS)})
-            self.assertEqual(entity._attr_translation_key, "dim_" + entity._channel.value)
-        effect = next(e for e in dims if e._channel is const.LightChannel.EFFECT)
-        self.assertFalse(effect.available)  # Effect light initially off.
-        await effect.async_added_to_hass()
+        self.assertEqual(len(added), 1)
+        self.assertIsInstance(added[0], button.BerbelPostRunButton)
+        for config in ("87 01 00", "b7 01 00", "01 00 00", "11 00 00"):
+            self.client.emit(const.CF_UUID, config)
+            self.assertEqual(len(added), 1)
         self.client.emit(const.TX_UUID, "08 82 08 00")
-        self.assertTrue(effect.available)
-        self.assertEqual(effect.updates, 1)
-        self.client.emit(const.CF_UUID, "b7 01 00")
-        self.assertEqual(len(added), 4)
-        self.client.emit(const.CF_UUID, "87 01 00")
-        self.assertFalse(effect.available)
-        self.assertEqual(len(added), 4)
-        effect.remove_listener()
-        updates = effect.updates
-        self.client.emit(const.CF_UUID, "b7 01 00")
-        self.assertEqual(effect.updates, updates)
+        self.assertEqual(len(added), 1)
         for cleanup in unload:
             cleanup()
         self.assertEqual(self.client.writes, [])
 
-    async def test_dim_buttons_delayed_capability_and_unload(self):
-        self.client.initial_cf = "01 00 00"  # Effect light present, no dimmers.
+    async def test_button_discovery_unload_before_lift_capability(self):
+        self.client.initial_cf = "01 00 00"  # Effect light present, no dimmers or lift.
         await self.start_session()
         entry, unload = self._button_entry()
         added = []
@@ -1243,11 +1280,11 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(added), 1)
         self.assertIsInstance(added[0], button.BerbelPostRunButton)
         self.client.emit(const.CF_UUID, "11 00 00")
-        self.assertEqual([e._channel for e in added if isinstance(e, button.BerbelDimButton)], [const.LightChannel.COOKTOP])
+        self.assertEqual(len(added), 1)
         for cleanup in unload:
             cleanup()
         self.client.emit(const.CF_UUID, "bf 01 00")
-        self.assertEqual(len(added), 2)
+        self.assertEqual(len(added), 1)
         self.assertEqual(self.client.writes, [])
 
     async def test_lift_buttons_discovery_lifecycle_and_stable_ids(self):
@@ -1257,15 +1294,13 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         await button.async_setup_entry(None, entry, added.extend)
         self.assertEqual(added, [])
         await self.start_session()
-        self.assertEqual(len(added), 4)
-        self.assertEqual(len([e for e in added if isinstance(e, button.BerbelDimButton)]), 3)
+        self.assertEqual(len(added), 1)
         self.assertEqual(len([e for e in added if isinstance(e, button.BerbelPostRunButton)]), 1)
-        # The discovery listener must stay alive even after all dim buttons
-        # have been created, so a later valid lift capability is handled.
+        # Creating post-run must not remove the listener before lift is found.
         self.client.emit(const.CF_UUID, "bf 01 00")
         lifts = {e._command: e for e in added if isinstance(e, button.BerbelLiftButton)}
         self.assertEqual(set(lifts), set(const.LiftCommand))
-        self.assertEqual(len(added), 7)
+        self.assertEqual(len(added), 4)
         for command, entity in lifts.items():
             self.assertEqual(entity._attr_unique_id, f"{TEST_ADDRESS}_lift_{command.value}")
             self.assertEqual(entity._attr_translation_key, "lift_" + command.value)
@@ -1281,7 +1316,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not e.available for e in lifts.values()))
         self.client.emit(const.CF_UUID, "bf 01 00")
         self.assertTrue(all(e.available for e in lifts.values()))
-        self.assertEqual(len(added), 7)
+        self.assertEqual(len(added), 4)
         for entity in lifts.values():
             entity.remove_listener()
         updates = [e.updates for e in lifts.values()]
@@ -1296,10 +1331,10 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         added = []
         await self.start_session()
         await button.async_setup_entry(None, entry, added.extend)
-        self.assertEqual(len(added), 7)
+        self.assertEqual(len(added), 4)
         self.assertEqual(len([e for e in added if isinstance(e, button.BerbelLiftButton)]), 3)
         self.client.emit(const.CF_UUID, "bf 01 00")
-        self.assertEqual(len(added), 7)
+        self.assertEqual(len(added), 4)
         for cleanup in unload:
             cleanup()
         self.assertEqual(self.client.writes, [])
@@ -1503,14 +1538,12 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.writes, [])
         self.assertFalse(self.hood.state.trailing)
 
-    async def test_dim_button_press_default_and_no_optimistic_state(self):
+    async def test_relative_action_default_and_no_optimistic_state(self):
         await self.start_session()
-        entry, _ = self._button_entry()
-        entity = button.BerbelDimButton(entry, const.LightChannel.COOKTOP)
-        self.assertTrue(entity.available)
+        entry = self._pulse_entry()
         initial = self.hood.state
         started = asyncio.get_running_loop().time()
-        await entity.async_press()
+        await self.hood.dim_light(entry, const.LightChannel.COOKTOP)
         self.assertGreaterEqual(asyncio.get_running_loop().time() - started, 0.99)
         self.assertEqual(self.client.writes, [
             (const.RX_UUID, b"\x0f", False), (const.RX_UUID, b"\x10", False),
@@ -1521,9 +1554,8 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "writes_submitted_unconfirmed")
         self.assertFalse(result["physical_stop_confirmed"])
         self.hood._pulse_blocked = True
-        self.assertFalse(entity.available)
         with self.assertRaisesRegex(FakeHAError, "reload"):
-            await entity.async_press()
+            await self.hood.dim_light(entry, const.LightChannel.COOKTOP)
         self.assertEqual(len(self.client.writes), 2)
 
     async def test_relative_duration_range_and_validation(self):

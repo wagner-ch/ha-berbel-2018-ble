@@ -14,7 +14,7 @@ Control a Berbel range hood using its **2018 Bluetooth Low Energy smartphone pro
 ### 💡 Lights
 - **Independent on/off:** Cooktop, effect/normal and optional ceiling/ambience lights.
 - **Estimated brightness:** Standard HA sliders with nine modeled levels on supported lights.
-- **Relative dimming:** One-second Dim buttons and a 1–8-second dimming action.
+- **Relative dimming:** A 1–8-second dimming action (default 1 second).
 
 ### ↕️ Lift
 - **Lift up, Lift down, Lift stop** buttons on supported hoods.
@@ -27,18 +27,17 @@ Control a Berbel range hood using its **2018 Bluetooth Low Energy smartphone pro
 
 ## 🏠 Home Assistant entities
 
-A fully equipped hood exposes **12 entities** (v0.6.0):
+A fully equipped hood exposes **9 entities** (from v1.0.0b2):
 
 | Entity type | Count | Controls and status |
 | --- | ---: | --- |
 | Fan | 1 | On/off, speed |
 | Lights | 3 | Cooktop, effect, ceiling |
-| Dim buttons | 3 | Relative dimming |
 | Lift buttons | 3 | Up, down, stop |
 | Post-run button | 1 | Start post-run |
 | Binary sensor | 1 | Post-run active |
 
-Optional controls depend on the hood's configuration. Entities use the existing device and stable IDs.
+Optional controls depend on the hood's configuration. The three former fixed-pulse Dim buttons are removed from v1.0.0b2; existing IDs of the other nine entities are unchanged. Use sliders or the `berbel_2018_ble.dim_light` action instead. Update any dashboard or automation referring to a retired button.
 
 ## 📋 Requirements
 

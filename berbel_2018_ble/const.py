@@ -1,7 +1,7 @@
 """Constants for the Berbel 2018 smartphone protocol."""
-DOMAIN = "berbel"
+DOMAIN = "berbel_2018_ble"
 CONF_ADAPTER = "adapter"
-DEFAULT_ADDRESS = "90:FD:9F:49:D0:30"
+DEFAULT_ADDRESS = ""
 ADAPTER_AUTO = "auto"
 
 SERVICE_UUID = "eb0ebe81-7dd6-489c-b0fc-2ede8e9c37fe"
@@ -10,6 +10,14 @@ TX_UUID = "69d54653-9e77-440a-8bf7-008f31665cd7"
 CF_UUID = "5028feb8-ff3a-4c41-97f2-44d76d01edd9"
 
 EFFECT_TOGGLE = b"\x08"
+# Source-derived candidates: owner hardware acceptance required (especially 00).
+FAN_OFF = b"\x00"
+FAN_LEVEL_1 = b"\x01"
+FAN_LEVEL_2 = b"\x02"
+FAN_LEVEL_3 = b"\x03"
+FAN_LEVEL_4 = b"\x04"
+FAN_COMMANDS = (FAN_OFF, FAN_LEVEL_1, FAN_LEVEL_2, FAN_LEVEL_3, FAN_LEVEL_4)
+FAN_SPEED_COUNT = len(FAN_COMMANDS) - 1
 
 CONNECT_TIMEOUT = 60
 INITIAL_TIMEOUT = 25

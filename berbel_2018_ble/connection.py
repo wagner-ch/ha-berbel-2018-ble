@@ -1,4 +1,4 @@
-"""Persistent connection and notification-confirmed effect light control."""
+"""Persistent connection and notification-confirmed hood control."""
 import asyncio
 from collections.abc import Callable
 from dataclasses import asdict
@@ -12,7 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
     ADAPTER_AUTO, CF_UUID, COMMAND_TIMEOUT, CONFIRM_TIMEOUT, CONNECT_TIMEOUT,
-    EFFECT_TOGGLE, INITIAL_TIMEOUT, RX_UUID, SERVICE_UUID, TX_UUID,
+    EFFECT_TOGGLE, FAN_COMMANDS, FAN_SPEED_COUNT, INITIAL_TIMEOUT, RX_UUID, SERVICE_UUID, TX_UUID,
 )
 from .gatt import LocalGatt
 from .protocol import HoodState, decode_cf, decode_tx, local_adapter_path
@@ -31,6 +31,7 @@ class BerbelConnection:
         self.client: BleakClient | None = None
         self.gatt: LocalGatt | None = None
         self.state: HoodState | None = None
+        self._last_fan_level = 1  # Only changed by observed ordinary levels.
         self.config: dict | None = None
         self.tx_raw: str | None = None
         self.cf_raw: str | None = None
@@ -119,6 +120,8 @@ class BerbelConnection:
         try:
             if kind == "TX":
                 self.state = decode_tx(raw)
+                if self.state.fan_level in range(1, FAN_SPEED_COUNT + 1):
+                    self._last_fan_level = self.state.fan_level
                 self.tx_raw = raw.hex(" ")
                 self.last_tx = datetime.now(timezone.utc).isoformat()
                 self.tx_count += 1
@@ -137,10 +140,14 @@ class BerbelConnection:
         if client is self.client:
             self._invalidate()
 
-    async def _wait_until(self, predicate, timeout: float) -> None:
+    async def _wait_until(
+        self, predicate: Callable[[], bool], timeout: float,
+        session_end: asyncio.Event | None = None,
+    ) -> None:
+        session_end = self._session_end if session_end is None else session_end
         async with asyncio.timeout(timeout):
             while True:
-                if self._session_end.is_set() or self._closed:
+                if session_end is not self._session_end or session_end.is_set() or self._closed:
                     raise HomeAssistantError("Berbel BLE session ended")
                 if predicate():
                     return
@@ -238,40 +245,88 @@ class BerbelConnection:
         finally:
             self._set_phase("stopped")
 
-    async def set_effect(self, target: bool) -> None:
-        """Exactly one write at most, verified by TX; no blind toggle retries."""
+    async def _command(
+        self, label: str,
+        prepare: Callable[[HoodState], tuple[bytes, Callable[[HoodState], bool]] | None],
+    ) -> None:
+        """Serialize, select using fresh TX, write at most once and confirm."""
+        # Capture before waiting for the lock; never carry queued commands
+        # into a new session after a disconnect.
+        client = self.client
+        session_end = self._session_end
+        if client is None or not self.available:
+            raise HomeAssistantError("Berbel is not initialized or connected")
         async with self._command_lock:
-            if not self.available or self.state is None or self.client is None:
-                raise HomeAssistantError("Berbel is not initialized or connected")
-            if self.state.effect == target:
+            if (
+                self.client is not client or self._session_end is not session_end
+                or not self.available or self.state is None
+            ):
+                raise HomeAssistantError("Berbel BLE session ended before command")
+            request = prepare(self.state)
+            if request is None:
                 return
-            client = self.client
+            payload, matches = request
+            before = self.tx_count
             try:
-                _LOGGER.debug("Writing Berbel effect toggle %s", EFFECT_TOGGLE.hex())
+                _LOGGER.debug("Writing Berbel %s %s", label, payload.hex())
                 async with asyncio.timeout(COMMAND_TIMEOUT):
-                    await client.write_gatt_char(RX_UUID, EFFECT_TOGGLE, response=False)
+                    await client.write_gatt_char(RX_UUID, payload, response=False)
                 await self._wait_until(
-                    lambda: self.client is client and self.state is not None
-                    and self.state.effect == target,
-                    CONFIRM_TIMEOUT,
+                    lambda: self.client is client and self.tx_count > before
+                    and self.state is not None and matches(self.state),
+                    CONFIRM_TIMEOUT, session_end,
                 )
                 if self.client is not client or not self.available:
                     raise HomeAssistantError("Berbel disconnected before confirmation")
             except asyncio.CancelledError:
-                if self.client is client:
+                if self.client is client and self._session_end is session_end:
                     self._invalidate()
                 raise
             except Exception as exc:
-                self.last_error = (
-                    f"effect command unconfirmed: {type(exc).__name__}: {exc}"
-                )
-                _LOGGER.warning("Berbel %s; not retrying toggle", self.last_error)
-                if self.client is client:
+                if self.client is client and self._session_end is session_end:
+                    self.last_error = (
+                        f"{label} command unconfirmed: {type(exc).__name__}: {exc}"
+                    )
+                    _LOGGER.warning("Berbel %s; not retrying command", self.last_error)
                     self._invalidate()
                 raise HomeAssistantError(
-                    "Berbel effect light command not confirmed; reconnecting "
-                    "without repeating the toggle"
+                    f"Berbel {label} command not confirmed; reconnecting "
+                    "without repeating the command"
                 ) from exc
+
+    async def set_effect(self, target: bool) -> None:
+        """Exactly one effect toggle at most, verified by TX."""
+        def prepare(state: HoodState):
+            if state.effect == target:
+                return None
+            return EFFECT_TOGGLE, lambda updated: updated.effect == target
+
+        await self._command("effect toggle", prepare)
+
+    @staticmethod
+    def _fan_request(state: HoodState, level: int):
+        if state.fan_level is None:
+            raise HomeAssistantError("Berbel fan level is unknown")
+        if state.fan_level == level:
+            return None
+        return FAN_COMMANDS[level], lambda updated: updated.fan_level == level
+
+    async def set_fan_level(self, level: int) -> None:
+        """Request only ordinary levels (0–4); level 5 is not yet verified."""
+        if type(level) is not int or not 0 <= level <= FAN_SPEED_COUNT:
+            raise HomeAssistantError("Berbel fan level must be an integer from 0 to 4")
+        await self._command("fan level", lambda state: self._fan_request(state, level))
+
+    async def turn_fan_on(self) -> None:
+        """Restore last observed ordinary speed, without changing an active fan."""
+        def prepare(state: HoodState):
+            if state.fan_level is None:
+                raise HomeAssistantError("Berbel fan level is unknown")
+            if state.fan_level > 0:
+                return None
+            return self._fan_request(state, self._last_fan_level)
+
+        await self._command("fan level", prepare)
 
     def diagnostics(self) -> dict:
         return {

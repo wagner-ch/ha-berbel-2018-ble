@@ -8,10 +8,10 @@ Read this file, `PROTOCOL.md`, `ROADMAP.md`, the current source, and relevant te
 
 The owner wants native HA integration: no MQTT, no extra bridge or ESP32, no separate daemon, no MAC spoofing. Do not copy the newer physical-remote protocol into this integration.
 
-## Repository layout (initial archive)
+## Repository layout (0.2.0 candidate)
 
 ```text
-berbel-2018-ble/
+berbel_2018_ble/
   __init__.py          # entry lifecycle; forward platforms, start/stop connection
   config_flow.py       # one hood, MAC and optional local adapter
   const.py             # UUIDs, command constants, timeouts
@@ -19,6 +19,7 @@ berbel-2018-ble/
   gatt.py              # local GATT primary service on BlueZ
   protocol.py          # pure binary decoding
   light.py             # effect light, push state, on/off only
+  fan.py               # ordinary speed and power, push state
   diagnostics.py       # redacted runtime diagnostics
   manifest.json
   strings.json
@@ -33,14 +34,14 @@ ROADMAP.md
 LOCAL_DEVELOPMENT.md
 ```
 
-The deployed folder is `/config/custom_components/berbel-2018-ble/`. If the owner has reorganised the repository, inspect it and adapt test paths. Do not move files, migrate packaging, or rewrite tests merely because of a layout preference. HACS packaging is a later task.
+The deployed folder is `/config/custom_components/berbel_2018_ble/`. If the owner has reorganised the repository, inspect it and adapt test paths. Do not move files, migrate packaging, or rewrite tests merely because of a layout preference. The GitHub repository is the authoritative development source; task B02-P moves this package into custom_components/berbel_2018_ble/ for HACS distribution after fan acceptance.
 
 ## Non-negotiable connection invariants
 
 1. Use HA's shared Bluetooth discovery, selecting **a native BlueZ BLEDevice**. Register the local primary GATT service on the exact same `/org/bluez/hciN` adapter **before** connecting to the hood. This is the critical handshake. Do not remove, reorder, or replace it with an ordinary Bleak connection.
 2. Keep the D-Bus registration alive throughout the BLE session. Subscribe to TX then CF. Do not send control commands until both initial notifications arrive and the current session is connected.
 3. No commands on startup, configuration, automatic reconnect or shutdown. No speculative unlock, pairing changes, factory resets, config writes or `ConNach-` workaround. Do not directly alter D-Bus policy, restart BlueZ or reset adapters.
-4. One connection per configuration entry; all entities use that shared session. v0.1.0 intentionally supports one hood. Preserve local-only selection; an ESPHome proxy cannot register this local GATT service.
+4. One connection per configuration entry; all entities use that shared session. The integration intentionally supports one hood. Preserve local-only selection; an ESPHome proxy cannot register this local GATT service.
 5. Serialise all commands across all entities using the same lock. Check the latest confirmed state while holding the lock. A toggle must be issued at most once per operation, and only if needed. Do not retry an uncertain toggle. For now, apply the same no-automatic-retry rule to absolute commands. Never queue commands across disconnects/reconnects.
 6. Treat TX as authoritative. Never set optimistic state from a write result alone. Wait for a matching notification from the same active session. When a command is unconfirmed, mark unavailable/invalidate, raise a clear HA error and reconnect with backoff; do not resend. Recheck session identity and readiness around every await where required. Ignore notifications from stale clients.
 7. Prevent concurrent physical actions and avoid startup activation. Lift and dimming are deferred until their stop/limit semantics and failure modes are understood. Only the owner may conduct supervised hardware tests. Never autonomously send a lift, motor, reset or experimental hardware command.
@@ -51,20 +52,20 @@ The deployed folder is `/config/custom_components/berbel-2018-ble/`. If the owne
 - Python 3.12+ as used in the original code. Use typed Python, descriptive identifiers, narrow functions and standard library where appropriate. Follow current HA entity APIs for the target version; verify official docs/source when uncertain, or ask the owner if offline.
 - Keep byte parsing and encoding in the pure protocol layer; define named command constants rather than magic bytes. Preserve raw frames and handle short/unknown payloads safely.
 - Keep BlueZ registration in `gatt.py`, device connection and command confirmation in `connection.py`, and presentation in entity platforms. Do not duplicate BLE sessions or state caches in entities.
-- Use HA ConfigEntry runtime data, device registry identity, stable unique IDs, push updates via listeners and unsubscribe on removal. Do not rename the integration domain or existing effect light unique ID. Use supported HA fan/light/cover abstractions only when semantics are established.
+- Use HA ConfigEntry runtime data, device registry identity, stable unique IDs, push updates via listeners and unsubscribe on removal. The owner explicitly approved separating this integration from newer hoods. Use domain `berbel_2018_ble` (underscore, matching folder/manifest; not `berbel` or the hyphenated repository name). Do not rename this domain again or change existing effect light unique ID. Use supported HA fan/light/cover abstractions only when semantics are established.
 - Availability requires a healthy current session with fresh initial TX and CF. An unknown fan level should affect fan reporting, not make unrelated lights report false states. Capabilities and active states are different.
 - Avoid new dependencies and version pins absent a demonstrated requirement; HA Bluetooth supplies Bleak/dbus-fast on the working baseline. Do not alter HA itself.
-- Redact MAC addresses, D-Bus device paths, credentials and other personal data from shared logs and fixtures. Do not commit the owner's hard-coded default MAC to a public release; replace with a blank/example input in a separately reviewed change. Do not silently change the current installed config.
+- Redact MAC addresses, D-Bus device paths, credentials and other personal data from shared logs and fixtures. Do not commit the owner's hard-coded default MAC to a public release; keep the default address blank and test with fictional MACs. Do not silently change the current installed config.
 - Use log levels appropriately. Debug logs may show raw protocol hex; avoid warning spam or logging secrets.
 - Keep documentation clear and update it only when requested or required by a change. Do not treat unverified model output as hardware evidence.
 
 ## Workflow for each task
 
-1. Start from the latest reviewed main branch and a clean Git working tree; work on one task branch (e.g. `feature/fan-control`). No force pushes, history rewrites, direct pushes/merges to main, or release tags without owner approval.
+1. Start from the latest reviewed main branch and a clean Git working tree; work on one task branch (e.g. `release/0.2.0` or `feature/repository-installation`). No force pushes, history rewrites, direct pushes/merges to main, or release tags without owner approval.
 2. Identify scope, expected behavior, changed files, risks and tests. If the task or protocol is ambiguous, ask before implementing. Work only on the chosen task ID in ROADMAP.md, not the whole roadmap.
 3. Make the smallest coherent changes. Prefer extending the existing command confirmation code without rewriting the working handshake. Do not edit unrelated files or weaken tests to make them pass.
 4. Run existing and new tests using the commands below. Add tests for successful and failing operations, not just parsing. Never claim to have run a test you did not run.
-5. Present a short summary, diff and test results, including workarounds, assumptions, remaining verification and exact manual steps. Stop for owner review before commit/push/deploy or starting another task.
+5. Present a short summary, diff and test results, including workarounds, assumptions, remaining verification and exact manual steps. The owner must authorize publishing to a feature branch (as for v0.2.0); if authorized, commit only the reviewed scope and open a draft pull request. Stop for owner review before merging, deploying, tagging, or starting another task.
 6. Owner deploys the branch's integration to HAOS, performs a supervised hardware check, supplies observations, and approves merge. Only then mark facts hardware-verified in PROTOCOL.md and the task done in ROADMAP.md. Software tests do not establish device behavior.
 
 ## Test commands
@@ -73,7 +74,7 @@ From the repository root, for the current layout:
 
 ```sh
 python3.12 -m unittest discover -s tests -v
-python3.12 -m compileall -q berbel
+python3.12 -m compileall -q berbel_2018_ble
 git diff --check
 git status --short
 ```
@@ -93,8 +94,14 @@ Use a newer compatible interpreter if appropriate. The original archive's 15 sta
 
 ## Definition of done
 
-Focused diff; all relevant automated tests pass; no changes to established handshake; no unverified automatic hardware actions; unique IDs/config remain compatible; documentation distinguishes source-derived from hardware-confirmed; manual HAOS acceptance performed and recorded by owner before merging a hardware-facing feature.
+Focused diff; all relevant automated tests pass; no changes to established handshake; no unverified automatic hardware actions; stable IDs and config remain compatible within the new domain; document the one-time domain migration; documentation distinguishes source-derived from hardware-confirmed; manual HAOS acceptance performed and recorded by owner before merging a hardware-facing feature.
 
 ## Boundaries for coding agents
 
-No credentials in prompts or repository. Never request personal access tokens, root passwords or HA tokens. Do not access live HA, deploy, execute Bluetooth commands, or modify GitLab/HA settings without an explicit request and owner supervision. Do not modify these instructions except when explicitly requested. Ask first if additional files, dependencies or scope are needed.
+No credentials in prompts or repository. Never request personal access tokens, root passwords or HA tokens. Do not access live HA, deploy, execute Bluetooth commands, or modify GitHub/HA settings without an explicit request and owner supervision. Do not modify these instructions except when explicitly requested. Ask first if additional files, dependencies or scope are needed.
+
+## Version gates
+
+- B02-A code/tests belong on the v0.2.0 candidate branch. B02-B is the owner's supervised hardware acceptance, not an instruction to an agent to operate the hood. Keep off (00) and fan levels 1–4 marked provisional until recorded; never send 05. Do not start B02-P until fan acceptance.
+- B02-P is a dedicated packaging/HACS task on its own branch (v0.2.1). GitHub is now available directly; do not invent a GitLab mirror or change the runtime domain/layout outside the approved packaging task. No release tags or automatic deployment without approval.
+- In every task, review the actual source and diff, rerun tests, state limitations, then stop. Use the existing command lock and session guard for every control; never bypass using a second Bleak client.

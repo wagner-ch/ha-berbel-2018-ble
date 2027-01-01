@@ -1,27 +1,27 @@
 # Local development with Aider + Ollama
 
-For the owner's Linux notebook: AMD Ryzen AI 9 HX 370, integrated Radeon 890M, 128 GB system RAM. Use the local model for focused code changes and tests, ChatGPT for protocol and architecture reviews when useful, and GitLab.com for version control. The local model does not consume your ChatGPT account's inference allowance. Nothing in this setup needs access to HAOS or the Bluetooth dongle.
+For the owner's Linux notebook: AMD Ryzen AI 9 HX 370, integrated Radeon 890M, 128 GB system RAM. Use the local model for focused code changes and tests, ChatGPT for protocol and architecture reviews when useful, and GitHub for version control. The local model does not consume your ChatGPT account's inference allowance. Nothing in this setup needs access to HAOS or the Bluetooth dongle.
 
 ## 1. Prepare the repository
 
-Create an empty GitLab.com project and clone it locally using your normal configured Git authentication. Do not provide access tokens to the model. In the example below, substitute your actual GitLab URL.
+Clone the existing GitHub project locally using your normal configured Git authentication. Do not provide access tokens to the model. In the example below, substitute your actual GitHub URL.
 
 ```bash
-git clone git@gitlab.com:YOUR_NAMESPACE/YOUR_REPOSITORY.git
-cd YOUR_REPOSITORY
+git clone git@github.com:wagner-ch/ha-berbel-2018-ble.git
+cd ha-berbel-2018-ble
 ```
 
-Extract the already tested v0.1.0 archive into this repo root. It should contain `berbel/`, `tests/` and `README.md`. Commit the original working source and tag it, if you have not already done so:
+The repository already has the source and guidance. The candidate package is `berbel_2018_ble/`. Keep the original working source/tag locally; do not create or move release tags without approval. The following commands illustrate a new baseline only and are not needed for this existing repository:
 
 ```bash
-git add berbel tests README.md
+git add berbel_2018_ble tests README.md
 git commit -m "Initial working Berbel 2018 BLE integration"
 git tag v0.1.0
 ```
 
 Review first: the delivered version contains the owner's default hood MAC. Keep this initial repository private if retaining that baseline; before making a repo public, redact personal data from **all history**, not just the current file, or start a clean public repository with a generic default. Do not publish decompiled Android source or raw private captures.
 
-Copy the four documentation files into the repo root and commit them separately. GitLab project setup (main branch protection; merge request review required; no force pushes) is manual. Use your normal Git authentication to push the baseline and tag if not already done; follow the actual remote/default branch name.
+Copy the four documentation files into the repo root and commit them separately. GitHub project setup (main branch protection; pull request review required; no force pushes) is manual. Use your normal Git authentication to push the baseline and tag if not already done; follow the actual remote/default branch name.
 
 Add or merge these entries into the repository's `.gitignore`:
 
@@ -117,7 +117,7 @@ From the repository root with a clean working tree:
 ```bash
 python3.12 -m unittest discover -s tests -v
 git status --short
-git switch -c feature/fan-control
+git switch release/0.2.0  # if already created; fetch first if needed
 ```
 
 The original archive has 15 passing fake-BLE/D-Bus tests. No actual Bluetooth is involved. If the baseline fails on your system, resolve it before asking the local model to change code.
@@ -145,8 +145,8 @@ For the first task, paste the **First task prompt** at the bottom of ROADMAP.md.
 To give the model focused file context when implementing, use:
 
 ```text
-/add berbel/const.py berbel/connection.py berbel/__init__.py tests/test_berbel.py
-/read berbel/protocol.py berbel/light.py
+/add berbel_2018_ble/const.py berbel_2018_ble/connection.py berbel_2018_ble/__init__.py tests/test_berbel.py
+/read berbel_2018_ble/protocol.py berbel_2018_ble/light.py
 ```
 
 Approve adding new fan/test files when needed. If it needs to change a read-only file for a specific reason, explicitly approve that file. Keep gatt.py and unrelated code read-only unless genuinely needed. Do not indiscriminately add the whole history, captures, or HA installation.
@@ -161,7 +161,7 @@ git diff --stat
 git diff
 git diff --check
 python3.12 -m unittest discover -s tests -v
-python3.12 -m compileall -q berbel
+python3.12 -m compileall -q berbel_2018_ble
 ```
 
 Untracked new files do not appear in plain git diff; inspect them too before staging. Confirm the agent has not removed GATT registration, sent a startup command, added fallback guesses, modified unrelated protocols or weakened tests. Have ChatGPT review the diff if it is large, unclear, or changes the shared connection. If needed, send a small redacted diff or the relevant tests and protocol excerpt; no need to re-upload the entire conversation.
@@ -169,14 +169,14 @@ Untracked new files do not appear in plain git diff; inspect them too before sta
 Once you approve the code, stage reviewed files, commit and push the feature branch through Git:
 
 ```bash
-git add berbel tests README.md
+git add berbel_2018_ble tests README.md
 git diff --cached --check
 git diff --cached
 git commit -m "Add provisional notification-confirmed fan control"
-git push -u origin feature/fan-control
+git push -u origin release/0.2.0  # only after owner authorizes
 ```
 
-Open a **draft merge request**, carry out the B02-B hardware acceptance on HAOS, record results, fix issues in the same branch, and only merge after approval. Keep the known-good ZIP/integration folder for rollback; remove the experimental branch version and restore baseline if initialization fails. Do not let the coding agent operate your live HA instance.
+Open a **draft pull request**, carry out the B02-B hardware acceptance on HAOS, record results, fix issues in the same branch, and only merge after approval. Keep the known-good ZIP/integration folder for rollback; remove the experimental branch version and restore baseline if initialization fails. Do not let the coding agent operate your live HA instance.
 
 ## Evaluation: is local development working well?
 

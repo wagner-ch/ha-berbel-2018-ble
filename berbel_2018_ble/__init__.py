@@ -6,7 +6,7 @@ from homeassistant.core import HomeAssistant
 from .connection import BerbelConnection
 from .const import CONF_ADAPTER, ADAPTER_AUTO
 
-PLATFORMS = [Platform.LIGHT]
+PLATFORMS = [Platform.LIGHT, Platform.FAN]
 type BerbelConfigEntry = ConfigEntry[BerbelConnection]
 
 

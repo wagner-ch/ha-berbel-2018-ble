@@ -168,7 +168,7 @@ No absolute set-brightness command, direction bit, ramp-complete acknowledgement
 
 ### Owner's remote observations (v0.3.0)
 
-The owner reported on 2027-01-01 that releasing the dimmer button stops the brightness ramp immediately, the next hold reverses the direction, and brightness is not retained when switching off/on (it appears to return to full brightness). These are observations through the physical remote, not yet verification of the smartphone-protocol start/stop bytes or behavior when a BLE connection is lost.
+The owner reported on 2027-01-01 that releasing the dimmer button stops the brightness ramp immediately, the next hold reverses the direction, and brightness is not retained when switching off/on (it appears to return to full brightness). Holding the button continuously automatically reverses the ramp at both the minimum and maximum brightness; the ramp does not remain at either endpoint while the button is held. The owner clarified that the log below initially covers cooktop dimming and later effect/normal light dimming. These are observations through the physical remote, not yet verification of the smartphone-protocol start/stop bytes or behavior when a BLE connection is lost. No per-light endpoint or timing measurements were provided; ceiling dimming remains untested in this excerpt.
 
 The supplied HA debug excerpt contains 14 TX notifications and no CF notifications. There are only three distinct four-byte frames:
 
@@ -178,7 +178,7 @@ The supplied HA debug excerpt contains 14 TX notifications and no CF notificatio
 | `08 82 00 00` | 11 | off | on | on | off |
 | `08 80 00 00` | 1 | off | on | off | off |
 
-The fourth byte was always zero. The only changing bits are the already-known light on/off flags; repeated identical frames provide no observable brightness, ramp direction or progress. No per-light event timestamps were provided, and the log does not show the ceiling light on. Therefore this cannot establish whether a separate feedback channel exists, whether all three dimmers behave identically, or whether the apparent full-brightness reset is exact.
+The fourth byte was always zero. The only changing bits are the already-known light on/off flags; repeated identical frames provide no observable brightness, ramp direction or progress. Although the tested lights are now identified as cooktop and effect, no precise per-light event timestamps were provided, and the log does not show the ceiling light on. The automatic reversal at both endpoints also means a long hold cannot be assumed to set minimum or maximum brightness. The capture cannot establish whether a separate feedback channel exists, whether all three dimmers behave identically, or whether the apparent full-brightness reset is exact.
 
 Next: with separate owner approval, observe the two unidentified readable/notifiable 2018 characteristics on the existing local session, without issuing any control commands. Keep values opaque until correlated with physical observations. Do not synthesize brightness from TX or from elapsed dimming time. If no accurate absolute feedback/control is found, consider a bounded relative dim action only after the actual app-protocol stop and failure semantics are established.
 

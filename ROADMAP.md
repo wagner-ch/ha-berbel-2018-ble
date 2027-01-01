@@ -127,15 +127,15 @@ The existing Android delegate provides three start/stop pairs (see PROTOCOL.md),
 5. If useful, repeat using the original Android app, temporarily disabling the HA integration first so the two clients do not compete. Confirm whether the app exposes a slider, repeats start/stop on touch down/up/cancel, uses a timer, or reports current brightness. Ask the owner for the relevant app-UI event-handler excerpts (e.g. MainActivity.java, including dimmer touch/click handling); do not add decompiled app code to the repository. Re-enable HA afterwards. Do not infer app behavior from command strings alone.
 6. If actual brightness feedback is absent from TX/CF, discuss an explicit opt-in passive probe of the two unknown 2018 characteristics on the existing local GATT session. Only with separate owner approval: read their values and/or subscribe to notifications without writing to the characteristic values, keep all raw data opaque, limit capture, isolate probe failures from normal operation, and unsubscribe on teardown. No extra BLE client or automatic commands. If not authorized, defer the probe.
 
-**2027-01-01 owner observations:** release stops immediately, the next hold reverses direction, and switching off/on appears to restore full brightness. The supplied 14 TX frames contain only three distinct values, with changes limited to the known cooktop/effect on/off flags; no brightness field changes or CF frames were observed. See PROTOCOL.md for the aggregate and limitations. The physical remote behavior is established as reported; actual BLE smartphone dim start/stop, limits, direction per light and disconnect behavior remain unverified. A passive probe for the unknown characteristics is the next proposed investigation, pending explicit approval.
+**2027-01-01 owner observations:** release stops immediately, the next hold reverses direction, and switching off/on appears to restore full brightness. Continuous hold automatically reverses the direction at both brightness limits, so holding longer is not a reliable way to reach a known endpoint. The owner clarified that the supplied log covers cooktop dimming first and effect/normal dimming later, not ceiling dimming. The 14 TX frames contain only three distinct values, with changes limited to the known cooktop/effect on/off flags; no brightness field changes or CF frames were observed. See PROTOCOL.md for the aggregate and limitations. The physical remote behavior is established as reported; actual BLE smartphone dim start/stop, per-light timing/limits and disconnect behavior remain unverified. A passive probe for the unknown characteristics is the next proposed investigation, pending explicit approval.
 
 Record per-light observations (including lack of change):
 
 | Light | First hold: direction / released stop? | Second hold: direction / released stop? | Limit & off/on memory | TX/CF changed? |
 |---|---|---|---|---|
-| Cooktop | Pending | Pending | Pending | Pending |
-| Normal/effect | Pending | Pending | Pending | Pending |
-| Ceiling/ambience | Pending | Pending | Pending | Pending |
+| Cooktop | Tested first; direction/timing not individually logged | See general owner observations | See general owner observations; per-light details pending | No decoded brightness change in shared capture |
+| Normal/effect | Tested later; direction/timing not individually logged | See general owner observations | See general owner observations; per-light details pending | No decoded brightness change in shared capture |
+| Ceiling/ambience | Not tested in this capture | Pending | Pending | Pending |
 
 ### B04-B — Implementation only after evidence
 

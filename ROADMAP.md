@@ -5,12 +5,13 @@ Current baseline: **v0.1.0, hardware confirmed by owner** (initialization + effe
 | Task | Target | Status | Outcome |
 |---|---|---|---|
 | B01 | v0.1.0 | Done | Native GATT handshake; effect light |
-| B02 | v0.2.0 | Next | Fan on/off and ordinary speed control |
+| B02 | v0.2.0 | In progress | Fan on/off and ordinary speed control |
+| B02-P | v0.2.1 | Next after B02 | GitLab release packaging, HACS-ready layout and Home Assistant installation/setup links |
 | B03 | v0.3.0 | Planned | Cooktop and ceiling lights |
 | B04 | v0.4.0 | Blocked on protocol evidence | Three dimmable lights |
 | B05 | v0.5.0 | Blocked on supervised safety verification | Lift |
 | B06 | v0.6.0 | Planned | Read-only filter status and optional mode features |
-| B07 | v1.0.0 | Planned | Distribution, compatibility and clean setup |
+| B07 | v1.0.0 | Planned | Release readiness, broader compatibility and optional HACS default-store listing |
 
 Version numbers are targets, not automatic tag instructions. B04/B05 may expose more limited controls or be delayed if the protocol cannot support the desired semantics. Do not mark done solely because code compiles.
 
@@ -55,6 +56,66 @@ Deploy only the reviewed test branch to HAOS after saving the known-good compone
 
 If any action fails, stop and capture diagnostics; do not send escalating guesses. Verify off semantics before release; if 00 is not a valid off command, recover by the standard physical remote and revise protocol with evidence. The owner must explicitly approve any exploratory action for 05 after ordinary levels are proven. Only mark commands verified using observed physical result + TX. If off remains unresolved, do not release an apparently working on/off entity with false behavior.
 
+## B02-P — Install from the repository (immediately after accepted fan control)
+
+**Goal:** make the integration easy to install and update, before implementing more device functions. GitLab.com remains the authoritative source repository. This is a separate, packaging-only change; do not modify BLE logic, protocol, lifecycle, fan/light behavior, stable unique IDs or existing HA config entry domain. Begin only after B02 is reviewed and hardware-accepted.
+
+Proposed branch: `feature/repository-installation`. Target release: v0.2.1.
+
+### Choose the distribution route before publishing
+
+Current official HACS documentation says GitLab and other non-GitHub providers are not supported: https://www.hacs.xyz/docs/faq/other_git_providers/. A Home Assistant config-flow link starts setup of an integration **already installed**; it cannot download arbitrary custom component code from GitLab. Do not invent a GitLab HACS URL or claim a setup badge installs packages.
+
+- **Recommended for convenient install/update:** use GitLab for all development and CI; after owner approval, publish a sanitized GitHub distribution mirror (or a release-only GitHub repository) with the same HACS-compatible layout and matching version/tag. HACS can install it as a custom integration repository; no HACS default-store submission is necessary for this stage. The GitHub copy is only a distribution endpoint; GitLab remains authoritative. Never create, push to, or make a mirror public without the owner's explicit approval and an approved GitHub owner/repository name. Never mirror private history, credentials, the personal default hood MAC, proprietary decompiled code, or private logs.
+- **GitLab-only alternative:** implement a versioned downloadable GitLab release ZIP and manual install/update workflow (or owner-approved deployment instructions using Git); provide the setup badge after installation. No GitHub account or HACS is required for this route, but the badge alone cannot install the code. Private releases may require GitLab authentication; do not embed tokens in links.
+
+### B02-P-A — Package preparation (both routes)
+
+1. Inspect the actual repository and move the integration package, if required, to `custom_components/berbel/` (one integration directory). Use Git moves, preserve package contents and domain `berbel`; adjust test import paths and README test/install commands to match the new layout. This task explicitly permits this packaging migration; do not change unrelated source.
+2. Update the manifest for HACS requirements: valid version, documentation and issue tracker pointing to the actual GitLab repo, owner-approved codeowners, preserve bluetooth dependency and config flow. Check official integration and HACS requirements before editing. Include root `hacs.json` with the integration name and any genuinely established minimum HA version; no unverified version constraints. Example minimal file:
+
+   ```json
+   {
+     "name": "Berbel 2018 BLE"
+   }
+   ```
+
+   Use only original or authorized brand assets if needed for current HACS validation; do not copy proprietary artwork. Keep README, tests and docs outside the runtime directory. Ensure generic/blank MAC input rather than the owner's address in any distributable package, without breaking an existing config entry.
+3. Add a minimal GitLab CI pipeline that runs the regression suite and builds a release ZIP containing `custom_components/berbel/manifest.json` and all integration runtime files (including translations). Validate the ZIP layout and version; exclude docs, tests, caches, personal data and build secrets from the runtime package. Provide the actual GitLab release/download link once repository details and release assets are available; do not fabricate one. Owner approves publication/tag. Keep a working release ZIP for manual rollback.
+4. Update README with separate **Installation** (download via GitLab or HACS, as chosen), **Add to Home Assistant** (configuration after installation and restart), **Update** and **Troubleshooting** sections. Document native local USB Bluetooth requirement and existing effect/fan functions; do not advertise unimplemented functionality. Explain migration from the manually copied folder: preserve config entry, remove/replace only component code, restart Core, do not delete the HA device or entities. Back up the current folder before updating.
+5. Add this exact setup badge using the existing domain:
+
+   ```markdown
+   [![Add Berbel to Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=berbel)
+   ```
+
+   Label it as setup **after installing and restarting**. This link cannot download code. For a household already using the integration, a second config entry is unnecessary.
+
+### B02-P-B — Optional HACS distribution (only after owner selects mirror route)
+
+- Prepare the approved GitHub distribution repository, with the sanitized source and matching versions. If GitLab mirroring is requested, choose a supported workflow without exposing credentials; owner configures restricted authentication/secret storage privately. Do not automate publication until explicitly authorized.
+- Add a second README badge for HACS installation after the owner provides real GitHub coordinates. Replace the placeholders below before committing a final public link:
+
+   ```markdown
+   [![Install Berbel via HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=GITHUB_OWNER&repository=GITHUB_REPO&category=integration)
+   ```
+
+   With HACS installed, this opens the repository in HACS; the user confirms the download, restarts HA when required, then uses the setup badge or the integration UI. Do not promise a silent one-click installation.
+- Test HACS repository recognition, a fresh download, and a subsequent version update in a controlled HA environment or with the owner supervising. Record the actual versions tested.
+
+### Acceptance criteria
+
+- Existing tests pass following the directory migration, ZIP contains exactly the expected runtime tree, and manifest version matches the release. No changes to the established GATT handshake or hardware commands.
+- README includes working, correctly labeled setup and installation instructions; links reference real releases/repositories, or clearly identify pending publication. No credentials in docs or CI scripts. A GitLab-only path works without HACS.
+- Existing HAOS config and entity IDs survive a code update; owner verifies fan and effect light still work. Fresh installation and setup badge are tested by owner. For HACS route, repo button opens real repository and HACS installs/updates the component; no new entry is created when updating.
+- No external repository, publication, release tag, or host deployment by the agent without explicit approval. If the owner selects GitLab-only, mark HACS installation as deferred rather than claiming that HACS works against GitLab directly.
+
+References: https://www.hacs.xyz/docs/publish/integration/ ; https://www.hacs.xyz/docs/publish/start/ ; https://my.home-assistant.io/create-link/.
+
+**Prompt for the local agent after B02 is accepted:**
+
+> Implement only B02-P-A from ROADMAP.md on a new packaging branch. Preserve existing behavior and IDs. Prepare the HACS-ready directory and metadata, GitLab release ZIP/CI, and README installation/update/setup instructions with the correct My Home Assistant configuration badge. Explain the GitLab-only route and ask before implementing/publishing the GitHub HACS mirror. Run tests and validate the ZIP. Stop before deploying, pushing or tagging anything. Do not start B03.
+
 ## B03 — Other lights
 
 Add cooktop (`09`, TX bit 3) and ceiling/ambience (`0d`, TX bit 19). The user's three lights are cooktop, normal/effect and ceiling/ambience; confirm labels and actual fixture behavior. Use existing common toggle helper and per-light confirmed state, not independent BLE clients or duplicated lock. Keep stable effect unique ID. Use known CF capability bits to avoid claiming optional light functionality when unsupported; ask about device-specific flags if inconsistent. Cooktop has no explicit existence bit in supplied CF. Expose on/off only initially.
@@ -88,10 +149,10 @@ First add read-only filter saturation diagnostics/binary sensors using TX bits 4
 
 - Preserve working installation config and unique IDs; remove personal default MAC before publishing; clean translations and public documentation.
 - Test restart/reconnect/unload, remote/app coexistence, and HA API compatibility against the intended Core release(s). Document confirmed model(s) and unsupported hardware/proxies.
-- Migrate source layout to `custom_components/berbel/` and add HACS metadata only in separate reviewed packaging change (verify current HACS requirements). Keep install ZIP structure correct; do not require HACS for manual deployment.
-- Add a minimal GitLab CI job for standard-library tests and syntax checks, later HA-specific validation if approved. Explicitly protect main and review changes via merge requests.
+- Maintain the B02-P package layout, release ZIP, README links and GitLab CI. If the owner has selected GitHub distribution, verify HACS install/update and consider optional default-store submission now; do not require HACS for GitLab manual deployment.
+- Expand the existing GitLab CI with HA-specific validation only if approved. Explicitly protect main and review changes via merge requests.
 - Owner approves release/version/tag, license and whether the repo is public. Do not include private traces, MAC addresses, proprietary Android source or secrets in releases.
 
-## First task prompt (paste into your local agent)
+## Fan task prompt (only if B02-A is not yet complete)
 
 > Read AGENTS.md, PROTOCOL.md and ROADMAP.md. Implement **only B02-A** on the current feature branch. First inspect the relevant code and tests and outline the minimal changes, mapping policy and uncertainty around off (00) and level 5. Wait for my approval. After approval, implement native fan power and ordinary speed control using the existing shared connection and notification-confirmed command lock. Keep the successful local GATT handshake and existing effect light unchanged. Add regression tests and run the full suite. Do not connect to real hardware, deploy, push, tag or merge. Report changed files, test results and B02-B manual verification steps. Stop before any other task.
